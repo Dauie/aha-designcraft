@@ -28,6 +28,8 @@
 //! Find Font's Choose the Document's Folder… for a document opened by itself.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
+#[cfg(target_arch = "wasm32")]
+mod aha_handoff;
 #[cfg(any(target_arch = "wasm32", test))]
 mod browser_policy;
 

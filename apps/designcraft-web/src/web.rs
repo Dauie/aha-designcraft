@@ -49,14 +49,15 @@ pub fn start() {
         };
         if let Err(e) = create_error_panel(&document) {
             log::error!("couldn't create graphics error panel: {e:?}");
+            crate::aha_handoff::failed();
             if let Some(el) = document.get_element_by_id(LOADING_ID) {
-                el.set_text_content(Some("DesignCraft couldn't start. Reload this page to try again."));
+                el.set_text_content(Some("Aha Folio couldn't start. Reload this page to try again."));
             }
             return;
         }
         let graphics = GraphicsState::default();
         let Some(canvas) = document.get_element_by_id(CANVAS_ID).and_then(|e| e.dyn_into::<web_sys::HtmlCanvasElement>().ok()) else {
-            graphics_failed(&graphics, "DesignCraft failed to start", "Reload this page to try again.", &format!("Missing canvas {CANVAS_ID}."));
+            graphics_failed(&graphics, "Aha Folio failed to start", "Reload this page to try again.", &format!("Missing canvas {CANVAS_ID}."));
             return;
         };
         let mut options = eframe::WebOptions::default();
@@ -72,6 +73,7 @@ pub fn start() {
                 canvas.clone(),
                 options,
                 Box::new(move |cc| {
+                    crate::aha_handoff::install(&cc.egui_ctx);
                     if let Some(rs) = &cc.wgpu_render_state {
                         log::info!("designcraft-web: wgpu backend {:?}", rs.adapter.get_info().backend);
                         let device_graphics = creator_graphics.clone();
@@ -135,6 +137,7 @@ pub fn start() {
                 }),
             )
             .await;
+        crate::aha_handoff::started(result.is_ok() && !graphics.has_failed());
         match result {
             Ok(()) => {
                 if let Err(e) = install_recovery_controls(&runner, &canvas, &graphics) {
@@ -155,7 +158,7 @@ pub fn start() {
             Err(e) => {
                 graphics_failed(
                     &graphics,
-                    "DesignCraft failed to start",
+                    "Aha Folio failed to start",
                     "Reload this page to try again. A browser with WebGPU or WebGL2 is required.",
                     &format!("{e:?}"),
                 );
@@ -214,6 +217,7 @@ fn graphics_failed(graphics: &GraphicsState, title: &str, message: &str, detail:
     if !graphics.fail() {
         return;
     }
+    crate::aha_handoff::failed();
     log::error!("designcraft-web: {detail}");
     if let Err(e) = show_error(title, message, detail) {
         log::error!("couldn't show graphics error: {e:?}");
@@ -252,7 +256,8 @@ fn show_error(title: &str, message: &str, detail: &str) -> Result<(), wasm_bindg
     let mut sibling = document.body().and_then(|body| body.first_element_child());
     while let Some(el) = sibling {
         sibling = el.next_element_sibling();
-        if el.id() != ERROR_ID {
+        // A startup panel still covering the page says so itself and keeps its reload link.
+        if el.id() != ERROR_ID && el.id() != crate::aha_handoff::PANEL_ID {
             if let Some(html) = el.dyn_ref::<web_sys::HtmlElement>() {
                 html.set_inert(true);
             }

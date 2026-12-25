@@ -57,30 +57,11 @@ Generated-in-code art is original and has no file to list: default swatches and 
 | `crates/render/tests/golden/inner-shadow.png` | DesignCraft contributors (generated) | rendered by DesignCraft's own renderer (`crates/render/tests/it/effects.rs`, synthetic shapes and bundled fonts) | MIT OR Apache-2.0 | Golden test image for soft effects |
 | `crates/render/tests/golden/outer-glow.png` | DesignCraft contributors (generated) | rendered by DesignCraft's own renderer (`crates/render/tests/it/effects.rs`, synthetic shapes and bundled fonts) | MIT OR Apache-2.0 | Golden test image for soft effects |
 | `assets/app-icon/LICENSE.txt` | (licence text) | this project | — | Licence for the app icon |
-| `assets/app-icon/designcraft-1024.png` | DesignCraft project owner (drawn in ArtCraft) | rendered from `assets/app-icon/designcraft.svg` by `packaging/icons.sh` | MIT OR Apache-2.0 (`assets/app-icon/LICENSE.txt`) | App icon: calico cat in a polka-dot scarf (see `assets/app-icon/README.md`) |
-| `assets/app-icon/designcraft-macos-512.png` | DesignCraft project owner (drawn in ArtCraft) | rendered from `assets/app-icon/designcraft.svg` by `packaging/icons.sh` | MIT OR Apache-2.0 (`assets/app-icon/LICENSE.txt`) | App icon: calico cat in a polka-dot scarf (see `assets/app-icon/README.md`) |
-| `assets/app-icon/designcraft-small.svg` | DesignCraft project owner (drawn in ArtCraft) | owner's ArtCraft drawing | MIT OR Apache-2.0 (`assets/app-icon/LICENSE.txt`) | App icon: calico cat in a polka-dot scarf (see `assets/app-icon/README.md`) |
-| `assets/app-icon/designcraft.icns` | DesignCraft project owner (drawn in ArtCraft) | rendered from `assets/app-icon/designcraft.svg` by `packaging/icons.sh` | MIT OR Apache-2.0 (`assets/app-icon/LICENSE.txt`) | App icon: calico cat in a polka-dot scarf (see `assets/app-icon/README.md`) |
-| `assets/app-icon/designcraft.ico` | DesignCraft project owner (drawn in ArtCraft) | rendered from `assets/app-icon/designcraft.svg` by `packaging/icons.sh` | MIT OR Apache-2.0 (`assets/app-icon/LICENSE.txt`) | App icon: calico cat in a polka-dot scarf (see `assets/app-icon/README.md`) |
-| `assets/app-icon/designcraft.svg` | DesignCraft project owner (drawn in ArtCraft) | owner's ArtCraft drawing | MIT OR Apache-2.0 (`assets/app-icon/LICENSE.txt`) | App icon: calico cat in a polka-dot scarf (see `assets/app-icon/README.md`) |
-| `assets/app-icon/hicolor/128x128/apps/ai.storyteller.designcraft.png` | DesignCraft project owner (drawn in ArtCraft) | rendered from `assets/app-icon/designcraft.svg` by `packaging/icons.sh` | MIT OR Apache-2.0 (`assets/app-icon/LICENSE.txt`) | App icon: calico cat in a polka-dot scarf (see `assets/app-icon/README.md`) |
-| `assets/app-icon/hicolor/16x16/apps/ai.storyteller.designcraft.png` | DesignCraft project owner (drawn in ArtCraft) | rendered from `assets/app-icon/designcraft.svg` by `packaging/icons.sh` | MIT OR Apache-2.0 (`assets/app-icon/LICENSE.txt`) | App icon: calico cat in a polka-dot scarf (see `assets/app-icon/README.md`) |
-| `assets/app-icon/hicolor/24x24/apps/ai.storyteller.designcraft.png` | DesignCraft project owner (drawn in ArtCraft) | rendered from `assets/app-icon/designcraft.svg` by `packaging/icons.sh` | MIT OR Apache-2.0 (`assets/app-icon/LICENSE.txt`) | App icon: calico cat in a polka-dot scarf (see `assets/app-icon/README.md`) |
-| `assets/app-icon/hicolor/256x256/apps/ai.storyteller.designcraft.png` | DesignCraft project owner (drawn in ArtCraft) | rendered from `assets/app-icon/designcraft.svg` by `packaging/icons.sh` | MIT OR Apache-2.0 (`assets/app-icon/LICENSE.txt`) | App icon: calico cat in a polka-dot scarf (see `assets/app-icon/README.md`) |
-| `assets/app-icon/hicolor/32x32/apps/ai.storyteller.designcraft.png` | DesignCraft project owner (drawn in ArtCraft) | rendered from `assets/app-icon/designcraft.svg` by `packaging/icons.sh` | MIT OR Apache-2.0 (`assets/app-icon/LICENSE.txt`) | App icon: calico cat in a polka-dot scarf (see `assets/app-icon/README.md`) |
-| `assets/app-icon/hicolor/48x48/apps/ai.storyteller.designcraft.png` | DesignCraft project owner (drawn in ArtCraft) | rendered from `assets/app-icon/designcraft.svg` by `packaging/icons.sh` | MIT OR Apache-2.0 (`assets/app-icon/LICENSE.txt`) | App icon: calico cat in a polka-dot scarf (see `assets/app-icon/README.md`) |
-| `assets/app-icon/hicolor/512x512/apps/ai.storyteller.designcraft.png` | DesignCraft project owner (drawn in ArtCraft) | rendered from `assets/app-icon/designcraft.svg` by `packaging/icons.sh` | MIT OR Apache-2.0 (`assets/app-icon/LICENSE.txt`) | App icon: calico cat in a polka-dot scarf (see `assets/app-icon/README.md`) |
-| `assets/app-icon/hicolor/64x64/apps/ai.storyteller.designcraft.png` | DesignCraft project owner (drawn in ArtCraft) | rendered from `assets/app-icon/designcraft.svg` by `packaging/icons.sh` | MIT OR Apache-2.0 (`assets/app-icon/LICENSE.txt`) | App icon: calico cat in a polka-dot scarf (see `assets/app-icon/README.md`) |
-| `assets/app-icon/hicolor/scalable/apps/ai.storyteller.designcraft.svg` | DesignCraft project owner (drawn in ArtCraft) | owner's ArtCraft drawing | MIT OR Apache-2.0 (`assets/app-icon/LICENSE.txt`) | App icon: calico cat in a polka-dot scarf (see `assets/app-icon/README.md`) |
 | `assets/app-icon/designcraft-nightly.png` | DesignCraft project owner (artwork); nightly derivation generated for the nightlies lead | code-generated derivative of `assets/app-icon/designcraft.svg` with the deeper nightly field (method and hashes in `assets/app-icon/nightly-provenance.json`) | MIT OR Apache-2.0 (`assets/app-icon/LICENSE.txt`) | Nightly window icon, tar icon and the 256 px base of the nightly ICO/ICNS |
 | `assets/app-icon/designcraft-nightly-1024.png` | DesignCraft project owner (artwork); nightly derivation generated for the nightlies lead | derived from the native 1024 tile onto Apple's 824/1024 grid, never upscaled (see `assets/app-icon/nightly-provenance.json`) | MIT OR Apache-2.0 (`assets/app-icon/LICENSE.txt`) | 1024 px nightly master for the ICNS |
 | `assets/app-icon/designcraft-nightly.ico` | DesignCraft project owner (artwork); nightly derivation generated for the nightlies lead | packed 16–256 px frames of `assets/app-icon/designcraft-nightly.png` (see `assets/app-icon/nightly-provenance.json`) | MIT OR Apache-2.0 (`assets/app-icon/LICENSE.txt`) | Windows nightly `designcraft.exe` icon, embedded by `apps/designcraft/build.rs` |
 | `assets/app-icon/designcraft-nightly.icns` | DesignCraft project owner (artwork); nightly derivation generated for the nightlies lead | packed native-size frames of the nightly PNG masters (see `assets/app-icon/nightly-provenance.json`) | MIT OR Apache-2.0 (`assets/app-icon/LICENSE.txt`) | macOS nightly bundle icon (`CFBundleIconFile`) |
 | `assets/app-icon/nightly-provenance.json` | nightlies lead (generated record) | generated record of the nightly icon derivation (the generator itself is not committed); holds the input/output hashes, the palette fit and the container members | MIT OR Apache-2.0 (`assets/app-icon/LICENSE.txt`) | Provenance for the four nightly icon files above |
-| `docs/brand/artcraft-logo.svg`, `docs/brand/artcraft-logo.png` | ArtCraft / Storyteller | ArtCraft brand kit (project owner) | ArtCraft trademark, see docs/brand/LICENSE-brand.txt (not open source) | ArtCraft wordmark (README header) |
-| `docs/brand/artcraft-logo-white.svg`, `docs/brand/artcraft-logo-white.png` | ArtCraft / Storyteller | ArtCraft brand kit (project owner) | ArtCraft trademark, see docs/brand/LICENSE-brand.txt (not open source) | Wordmark for dark backgrounds |
-| `docs/brand/artcraft-mark.svg`, `docs/brand/artcraft-mark.png` | ArtCraft / Storyteller | ArtCraft brand kit (project owner) | ArtCraft trademark, see docs/brand/LICENSE-brand.txt (not open source) | The mark; its outline is drawn in code by `crates/ui-egui/src/about.rs` (About splash, start screen) |
-| `docs/brand/artcraft-mark-black.svg`, `docs/brand/artcraft-mark-black.png` | ArtCraft / Storyteller | ArtCraft brand kit (project owner) | ArtCraft trademark, see docs/brand/LICENSE-brand.txt (not open source) | Mark for light backgrounds |
 | `docs/brand/LICENSE-brand.txt` | (licence text) | ArtCraft Team | — | Terms for the ArtCraft Marks in `docs/brand/` |
 | `packaging/macos/dmg/background.svg` | @XusBadia | original work for this repository, derived from the DesignCraft app icon (`assets/app-icon/designcraft.svg`, referenced via `<image>`, not copied); text is outlined Inter / JetBrains Mono glyph paths | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`) | DesignCraft macOS DMG window background for the Finder window; `packaging/macos/dmg/generate.py` renders it to `background.tiff` (2026-10-08) |
 | `packaging/macos/dmg/background.tiff` | @XusBadia | Rendered from `packaging/macos/dmg/background.svg` by `packaging/macos/dmg/generate.py` | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`) | 1x + 2x HiDPI TIFF for the macOS DMG window; includes the app icon (see its row) and LittleCMS's built-in sRGB profile ("No copyright, use freely") |
@@ -397,3 +378,76 @@ backend keeps the same files; hashes and upstream licence notices are retained h
 | `hayro-interpret 0.7.0 / assets/CGATS001Compat-v2-micro.icc` | Clinton Ingram (saucecontrol/Compact-ICC-Profiles) | https://github.com/storytold/pdfcraft/blob/7437bde378f43856eada40af25b983812e615e8a/vendor/hayro-interpret/assets/CGATS001Compat-v2-micro.icc | CC0-1.0 | `73e1ba37d2bad5bab2a964f40a9eed96209666efc067c3322626214bbef234a0` | Default CMYK colour conversion (pinned hayro-interpret) |
 | `hayro-cmap 0.1.0 / assets/cmaps.brotli` | Adobe | https://crates.io/crates/hayro-cmap/0.1.0 | BSD-3-Clause | `ddf37af521d904d5646c2fc37b2b7e912dc1b56f0d210190b61f598154758e46` | Character-code mapping tables required to read CJK PDFs. Non-visual data, allowed by the PDF compatibility exception |
 | `hayro-interpret 0.7.0 / src/font/generated/metrics.rs` | Adobe (Core 14 AFM metrics, PDF specification encodings); tables by The Hayro Authors | https://github.com/storytold/pdfcraft/blob/7437bde378f43856eada40af25b983812e615e8a/vendor/hayro-interpret/src/font/generated/metrics.rs | MIT OR Apache-2.0 | `2ec9e608573eda459de1e1d9bda3bb494315e36bee885acc88912a11fe0caa41` | Glyph widths and encodings for non-embedded standard fonts. Non-visual data, allowed by the PDF compatibility exception |
+
+## Aha Folio — replacement artwork
+
+Only the files below have been replaced. Earlier descriptions of their drawing, rendering and licences apply to the upstream revisions, not to these bytes. Other authors, Nightly variants, screenshots and their grants are unchanged. No trademark rights are granted.
+
+| Path | Title | Author | Source | Licence | Used for |
+|---|---|---|---|---|---|
+| `assets/app-icon/designcraft-1024.png` | Aha Folio application icon | Aha Studio contributors | Original work | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`) | Application artwork |
+| `assets/app-icon/designcraft-macos-512.png` | Aha Folio application icon | Aha Studio contributors | Original work | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`) | Application artwork |
+| `assets/app-icon/designcraft-small.svg` | Aha Folio application icon | Aha Studio contributors | Original work | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`) | Application artwork |
+| `assets/app-icon/designcraft.icns` | Aha Folio application icon | Aha Studio contributors | Original work | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`) | Application artwork |
+| `assets/app-icon/designcraft.ico` | Aha Folio application icon | Aha Studio contributors | Original work | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`) | Application artwork |
+| `assets/app-icon/designcraft.svg` | Aha Folio application icon | Aha Studio contributors | Original work | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`) | Application artwork |
+| `assets/app-icon/hicolor/128x128/apps/ai.storyteller.designcraft.png` | Aha Folio application icon | Aha Studio contributors | Original work | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`) | Application artwork |
+| `assets/app-icon/hicolor/16x16/apps/ai.storyteller.designcraft.png` | Aha Folio application icon | Aha Studio contributors | Original work | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`) | Application artwork |
+| `assets/app-icon/hicolor/24x24/apps/ai.storyteller.designcraft.png` | Aha Folio application icon | Aha Studio contributors | Original work | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`) | Application artwork |
+| `assets/app-icon/hicolor/256x256/apps/ai.storyteller.designcraft.png` | Aha Folio application icon | Aha Studio contributors | Original work | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`) | Application artwork |
+| `assets/app-icon/hicolor/32x32/apps/ai.storyteller.designcraft.png` | Aha Folio application icon | Aha Studio contributors | Original work | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`) | Application artwork |
+| `assets/app-icon/hicolor/48x48/apps/ai.storyteller.designcraft.png` | Aha Folio application icon | Aha Studio contributors | Original work | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`) | Application artwork |
+| `assets/app-icon/hicolor/512x512/apps/ai.storyteller.designcraft.png` | Aha Folio application icon | Aha Studio contributors | Original work | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`) | Application artwork |
+| `assets/app-icon/hicolor/64x64/apps/ai.storyteller.designcraft.png` | Aha Folio application icon | Aha Studio contributors | Original work | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`) | Application artwork |
+| `assets/app-icon/hicolor/scalable/apps/ai.storyteller.designcraft.svg` | Aha Folio application icon | Aha Studio contributors | Original work | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`) | Application artwork |
+| `docs/brand/aha-folio-logo-white.png` | Aha Folio wordmark | Aha Studio contributors | Original work | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`) | About and documentation |
+| `docs/brand/aha-folio-logo-white.svg` | Aha Folio wordmark | Aha Studio contributors | Original work | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`) | About and documentation |
+| `docs/brand/aha-folio-logo.png` | Aha Folio wordmark | Aha Studio contributors | Original work | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`) | About and documentation |
+| `docs/brand/aha-folio-logo.svg` | Aha Folio wordmark | Aha Studio contributors | Original work | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`) | About and documentation |
+| `docs/brand/aha-folio-mark-black.png` | Aha Folio mark | Aha Studio contributors | Original work | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`) | About and documentation |
+| `docs/brand/aha-folio-mark-black.svg` | Aha Folio mark | Aha Studio contributors | Original work | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`) | About and documentation |
+| `docs/brand/aha-folio-mark.png` | Aha Folio mark | Aha Studio contributors | Original work | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`) | About and documentation |
+| `docs/brand/aha-folio-mark.svg` | Aha Folio mark | Aha Studio contributors | Original work | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`) | About and documentation |
+
+### Upstream history (not the current artwork)
+
+At d0e508ba117a85bc37c4b80c262e79424e8d7342 the following entries applied. Directory entries still cover any untouched files.
+
+> assets/app-icon/designcraft-1024.png · DesignCraft project owner (drawn in ArtCraft) · rendered from assets/app-icon/designcraft.svg by packaging/icons.sh · MIT OR Apache-2.0 (assets/app-icon/LICENSE.txt) · App icon: calico cat in a polka-dot scarf (see assets/app-icon/README.md)
+>
+> assets/app-icon/designcraft-macos-512.png · DesignCraft project owner (drawn in ArtCraft) · rendered from assets/app-icon/designcraft.svg by packaging/icons.sh · MIT OR Apache-2.0 (assets/app-icon/LICENSE.txt) · App icon: calico cat in a polka-dot scarf (see assets/app-icon/README.md)
+>
+> assets/app-icon/designcraft-small.svg · DesignCraft project owner (drawn in ArtCraft) · owner's ArtCraft drawing · MIT OR Apache-2.0 (assets/app-icon/LICENSE.txt) · App icon: calico cat in a polka-dot scarf (see assets/app-icon/README.md)
+>
+> assets/app-icon/designcraft.icns · DesignCraft project owner (drawn in ArtCraft) · rendered from assets/app-icon/designcraft.svg by packaging/icons.sh · MIT OR Apache-2.0 (assets/app-icon/LICENSE.txt) · App icon: calico cat in a polka-dot scarf (see assets/app-icon/README.md)
+>
+> assets/app-icon/designcraft.ico · DesignCraft project owner (drawn in ArtCraft) · rendered from assets/app-icon/designcraft.svg by packaging/icons.sh · MIT OR Apache-2.0 (assets/app-icon/LICENSE.txt) · App icon: calico cat in a polka-dot scarf (see assets/app-icon/README.md)
+>
+> assets/app-icon/designcraft.svg · DesignCraft project owner (drawn in ArtCraft) · owner's ArtCraft drawing · MIT OR Apache-2.0 (assets/app-icon/LICENSE.txt) · App icon: calico cat in a polka-dot scarf (see assets/app-icon/README.md)
+>
+> assets/app-icon/hicolor/128x128/apps/ai.storyteller.designcraft.png · DesignCraft project owner (drawn in ArtCraft) · rendered from assets/app-icon/designcraft.svg by packaging/icons.sh · MIT OR Apache-2.0 (assets/app-icon/LICENSE.txt) · App icon: calico cat in a polka-dot scarf (see assets/app-icon/README.md)
+>
+> assets/app-icon/hicolor/16x16/apps/ai.storyteller.designcraft.png · DesignCraft project owner (drawn in ArtCraft) · rendered from assets/app-icon/designcraft.svg by packaging/icons.sh · MIT OR Apache-2.0 (assets/app-icon/LICENSE.txt) · App icon: calico cat in a polka-dot scarf (see assets/app-icon/README.md)
+>
+> assets/app-icon/hicolor/24x24/apps/ai.storyteller.designcraft.png · DesignCraft project owner (drawn in ArtCraft) · rendered from assets/app-icon/designcraft.svg by packaging/icons.sh · MIT OR Apache-2.0 (assets/app-icon/LICENSE.txt) · App icon: calico cat in a polka-dot scarf (see assets/app-icon/README.md)
+>
+> assets/app-icon/hicolor/256x256/apps/ai.storyteller.designcraft.png · DesignCraft project owner (drawn in ArtCraft) · rendered from assets/app-icon/designcraft.svg by packaging/icons.sh · MIT OR Apache-2.0 (assets/app-icon/LICENSE.txt) · App icon: calico cat in a polka-dot scarf (see assets/app-icon/README.md)
+>
+> assets/app-icon/hicolor/32x32/apps/ai.storyteller.designcraft.png · DesignCraft project owner (drawn in ArtCraft) · rendered from assets/app-icon/designcraft.svg by packaging/icons.sh · MIT OR Apache-2.0 (assets/app-icon/LICENSE.txt) · App icon: calico cat in a polka-dot scarf (see assets/app-icon/README.md)
+>
+> assets/app-icon/hicolor/48x48/apps/ai.storyteller.designcraft.png · DesignCraft project owner (drawn in ArtCraft) · rendered from assets/app-icon/designcraft.svg by packaging/icons.sh · MIT OR Apache-2.0 (assets/app-icon/LICENSE.txt) · App icon: calico cat in a polka-dot scarf (see assets/app-icon/README.md)
+>
+> assets/app-icon/hicolor/512x512/apps/ai.storyteller.designcraft.png · DesignCraft project owner (drawn in ArtCraft) · rendered from assets/app-icon/designcraft.svg by packaging/icons.sh · MIT OR Apache-2.0 (assets/app-icon/LICENSE.txt) · App icon: calico cat in a polka-dot scarf (see assets/app-icon/README.md)
+>
+> assets/app-icon/hicolor/64x64/apps/ai.storyteller.designcraft.png · DesignCraft project owner (drawn in ArtCraft) · rendered from assets/app-icon/designcraft.svg by packaging/icons.sh · MIT OR Apache-2.0 (assets/app-icon/LICENSE.txt) · App icon: calico cat in a polka-dot scarf (see assets/app-icon/README.md)
+>
+> assets/app-icon/hicolor/scalable/apps/ai.storyteller.designcraft.svg · DesignCraft project owner (drawn in ArtCraft) · owner's ArtCraft drawing · MIT OR Apache-2.0 (assets/app-icon/LICENSE.txt) · App icon: calico cat in a polka-dot scarf (see assets/app-icon/README.md)
+>
+> docs/brand/artcraft-logo.svg, docs/brand/artcraft-logo.png · ArtCraft / Storyteller · ArtCraft brand kit (project owner) · ArtCraft trademark, see docs/brand/LICENSE-brand.txt (not open source) · ArtCraft wordmark (README header)
+>
+> docs/brand/artcraft-logo-white.svg, docs/brand/artcraft-logo-white.png · ArtCraft / Storyteller · ArtCraft brand kit (project owner) · ArtCraft trademark, see docs/brand/LICENSE-brand.txt (not open source) · Wordmark for dark backgrounds
+>
+> docs/brand/artcraft-mark.svg, docs/brand/artcraft-mark.png · ArtCraft / Storyteller · ArtCraft brand kit (project owner) · ArtCraft trademark, see docs/brand/LICENSE-brand.txt (not open source) · The mark; its outline is drawn in code by crates/ui-egui/src/about.rs (About splash, start screen)
+>
+> docs/brand/artcraft-mark-black.svg, docs/brand/artcraft-mark-black.png · ArtCraft / Storyteller · ArtCraft brand kit (project owner) · ArtCraft trademark, see docs/brand/LICENSE-brand.txt (not open source) · Mark for light backgrounds
+>

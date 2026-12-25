@@ -205,6 +205,20 @@ lto = "thin"
 codegen-units = 16
 debug = 0
 
+[profile.web-release]
+# The browser downloads and compiles the whole program before anything shows, so it is built for size
+# and without symbol names. What draws, lays out or plays on that one thread stays fast.
+inherits = "release"
+opt-level = "z"
+strip = true
+
+[profile.web-release.package.designcraft-render]
+opt-level = 3
+[profile.web-release.package.tiny-skia]
+opt-level = 3
+[profile.web-release.package.vello_cpu]
+opt-level = 3
+
 # Opt-in cancelable macOS termination on the pinned winit 0.30 line.
 [patch.crates-io]
 krilla = { git = "https://github.com/storytold/craft-libs", rev = "48083dd36e06fd27bea8f64c15627e7e7fa20ffc", version = "=0.8.2" }

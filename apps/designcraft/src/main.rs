@@ -434,7 +434,7 @@ fn report_launch_profile_error(error: &str) {
     if refusal_dialog(build_flavor::COMPILED, desktop_session(), cfg!(target_os = "macos")) {
         // Before any window exists, so this is not the in-frame dialog clippy.toml forbids.
         let _ = rfd::MessageDialog::new()
-            .set_title("DesignCraft Nightly")
+            .set_title("Aha Folio Nightly")
             .set_description(error)
             .set_level(rfd::MessageLevel::Error)
             .set_buttons(rfd::MessageButtons::Ok)
@@ -591,7 +591,7 @@ fn main() -> std::process::ExitCode {
     designcraft_engine::cmd::spelling::use_settings_dictionaries(profile::config_dir());
     let mut options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title(designcraft_ui_egui::channel::name())
+            .with_title(if launch.nightly { "Aha Folio Nightly" } else { "Aha Folio" })
             .with_inner_size(window::DEFAULT_SIZE)
             .with_min_inner_size(window::MIN_SIZE)
             .with_decorations(!cfg!(target_os = "windows"))
@@ -711,7 +711,7 @@ fn main() -> std::process::ExitCode {
                         // A processor chosen by `WGPU_POWER_PREF` can be the one that can't show the window.
                         let hint = if chosen_gpu { " (without WGPU_POWER_PREF it uses the one that drives your display)" } else { "" };
                         restarted = Some(format!(
-                            "The graphics processor tried first couldn't show the window, so DesignCraft started again on {} ({:?}, {:?}){hint}.",
+                            "The graphics processor tried first couldn't show the window, so Aha Folio started again on {} ({:?}, {:?}){hint}.",
                             info.name.trim(),
                             info.backend,
                             info.device_type
@@ -768,7 +768,7 @@ fn main() -> std::process::ExitCode {
                 // Last, so the interruption is the line the user reads. Showing it is also what
                 // lets this session clear the record instead of passing it on.
                 if unclean_notice_shown {
-                    app.status("DesignCraft Nightly did not close cleanly last time. Recovered documents are listed below.");
+                    app.status("Aha Folio Nightly did not close cleanly last time. Recovered documents are listed below.");
                 } else if session_unavailable && nightly {
                     log::warn!("another DesignCraft Nightly holds this profile's session record");
                 }
