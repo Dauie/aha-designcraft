@@ -836,7 +836,7 @@ impl Appearance {
                     self.sync(record, self.system);
                     Ok(())
                 }
-                Scope::Suite => Err("a theme is needed; `theme: null` clears DesignCraft's own choice with `scope: \"app\"`".to_owned()),
+                Scope::Suite => Err("a theme is needed; `theme: null` clears Aha Folio's own choice with `scope: \"app\"`".to_owned()),
             };
         };
         let given_mode = mode.map(parse_mode).transpose()?;

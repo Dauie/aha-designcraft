@@ -3103,6 +3103,7 @@ name = "designcraft-web"
 version = "0.23.0"
 dependencies = [
  "craft-host",
+ "craft-quit",
  "designcraft-engine",
  "designcraft-format",
  "designcraft-ui-egui",

@@ -9,10 +9,15 @@ use serde_json::json;
 use crate::DesignApp;
 
 pub const BRAND: Color32 = Color32::from_rgb(0x57, 0x44, 0xff);
+/// The original project's community, its apps and their Discord button are in the desktop builds only: the web edition is an
+/// independent fork and links to the original source.
+///
 /// Discord's brand colour, used for the "Join our Discord" buttons (colour only; no Discord artwork).
+#[cfg(not(target_arch = "wasm32"))]
 pub const DISCORD: Color32 = Color32::from_rgb(0x58, 0x65, 0xf2);
 
 /// The other ArtCraft apps (app-page slug, name, what it is).
+#[cfg(not(target_arch = "wasm32"))]
 pub const SIBLINGS: &[(&str, &str, &str)] = &[
     ("photocraft", "PhotoCraft", "image editing"),
     ("vectorcraft", "VectorCraft", "vector illustration"),
@@ -73,6 +78,7 @@ pub fn paint_mark_in(ctx: &egui::Context, painter: &egui::Painter, rect: Rect, c
 }
 
 /// A speech-bubble glyph (drawn in code) for Discord buttons.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn paint_chat_icon(p: &egui::Painter, c: egui::Pos2, s: f32, color: Color32) {
     let body = Rect::from_center_size(c - vec2(0.0, s * 0.06), vec2(s, s * 0.72));
     p.rect_filled(body, s * 0.24, color);
@@ -97,7 +103,9 @@ pub fn show(app: &mut DesignApp, ctx: &egui::Context) {
 
 /// Help › About on the framework: a dialog with its three tabs, the same links, commands and credits.
 mod framework {
-    use super::{ABOUT_TABS, BRAND, DesignApp, SIBLINGS, json, links, paint_chat_icon, paint_mark_in};
+    use super::{ABOUT_TABS, BRAND, DesignApp, json, links, paint_mark_in};
+    #[cfg(not(target_arch = "wasm32"))]
+    use super::{SIBLINGS, paint_chat_icon};
     use craft_ui_panels::dialog::Dialog as FrameworkDialog;
     use craft_ui_panels::sections::{DialogRole, FooterButton};
     use craft_ui_widgets::buttons::{Button, Link};
@@ -106,15 +114,21 @@ mod framework {
     use craft_ui_widgets::display::{Divider, Picture, PictureSize, Shade, Text};
     use craft_ui_widgets::layout_components::{Row, Stack};
     use craft_ui_widgets::list::{ThumbAspect, ThumbSize};
-    use craft_ui_widgets::primitives::{IconSpec, Span};
+    #[cfg(not(target_arch = "wasm32"))]
+    use craft_ui_widgets::primitives::IconSpec;
+    use craft_ui_widgets::primitives::Span;
     use craft_ui_widgets::runtime::overlay::Backdrop;
-    use craft_ui_widgets::style::{TypeRole, Variant};
+    use craft_ui_widgets::style::TypeRole;
+    #[cfg(not(target_arch = "wasm32"))]
+    use craft_ui_widgets::style::Variant;
     use craft_ui_widgets::text::SelectableText;
 
     /// The speech bubble of the Discord buttons.
+    #[cfg(not(target_arch = "wasm32"))]
     #[derive(craft_ui::contract::MemoProps)]
     struct Chat;
 
+    #[cfg(not(target_arch = "wasm32"))]
     impl craft_ui_widgets::primitives::Glyph for Chat {
         fn paint(
             &self,
@@ -129,6 +143,7 @@ mod framework {
     }
 
     /// The Join our Discord button: the accent button with the speech bubble before its label; whether it was clicked.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn discord_button(ui: &mut egui::Ui, label: String, salt: &str) -> bool {
         let face = Chat;
         Button::new(label)
@@ -217,37 +232,53 @@ mod framework {
         }
         Text::new(tr("Page layout for print and screen — fast, open and scriptable.")).sizing(Sizing::FillWidth).show(ui);
         Text::new(tr("An independent Aha Studio fork of DesignCraft by the ArtCraft team and community.")).shade(Shade::Muted).sizing(Sizing::FillWidth).show(ui);
-        if discord_button(ui, tr("Join the ArtCraft Discord"), "about_discord") {
-            *open = Some("discord");
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            if discord_button(ui, tr("Join the ArtCraft Discord"), "about_discord") {
+                *open = Some("discord");
+            }
+            Text::new(tr("discord.gg/artcraft — help, feedback and show-and-tell"))
+                .role(TypeRole::Caption)
+                .shade(Shade::Muted)
+                .sizing(Sizing::FillWidth)
+                .show(ui);
         }
-        Text::new(tr("discord.gg/artcraft — help, feedback and show-and-tell"))
-            .role(TypeRole::Caption)
-            .shade(Shade::Muted)
-            .sizing(Sizing::FillWidth)
-            .show(ui);
         Row::new().id_salt("about_links").wrap(true).show(ui, |ui, _| {
-            for (text, key) in [("DesignCraft page", "appPage"), ("GitHub", "github"), ("getartcraft.com", "website"), ("Upstream DesignCraft issues", "issues")]
-            {
+            for (text, key) in [
+                #[cfg(not(target_arch = "wasm32"))]
+                ("Aha Folio page", "appPage"),
+                ("DesignCraft on GitHub", "github"),
+                #[cfg(not(target_arch = "wasm32"))]
+                ("getartcraft.com", "website"),
+                #[cfg(not(target_arch = "wasm32"))]
+                ("Upstream DesignCraft issues", "issues"),
+            ] {
                 if Link::new(tr(text)).url(links::get(key).unwrap_or_default().to_string()).id_salt(key).show(ui).clicked() {
                     *open = Some(key);
                 }
             }
         });
-        Divider::horizontal().show(ui);
-        Text::new(tr("More ArtCraft apps")).role(TypeRole::BodyStrong).sizing(Sizing::FillWidth).show(ui);
-        Row::new().id_salt("about_siblings").wrap(true).show(ui, |ui, _| {
-            for (slug, name, what) in SIBLINGS {
-                let url = format!("{}/apps/{slug}", links::WEBSITE);
-                if Button::new((*name).to_owned()).id_salt(("about_sibling", *slug)).tooltip(format!("{} — {url}", tr(what))).show(ui).clicked() {
-                    urls.push(url);
+        #[cfg(target_arch = "wasm32")]
+        let _ = urls;
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            Divider::horizontal().show(ui);
+            Text::new(tr("More ArtCraft apps")).role(TypeRole::BodyStrong).sizing(Sizing::FillWidth).show(ui);
+            Row::new().id_salt("about_siblings").wrap(true).show(ui, |ui, _| {
+                for (slug, name, what) in SIBLINGS {
+                    let url = format!("{}/apps/{slug}", links::WEBSITE);
+                    if Button::new((*name).to_owned()).id_salt(("about_sibling", *slug)).tooltip(format!("{} — {url}", tr(what))).show(ui).clicked() {
+                        urls.push(url);
+                    }
                 }
-            }
-        });
+            });
+        }
         Text::new(tr("Open source. No telemetry.")).role(TypeRole::Caption).shade(Shade::Muted).sizing(Sizing::FillWidth).show(ui);
     }
 }
 
 /// The Join our Discord button as a framework component (see [`framework::discord_button`]).
+#[cfg(not(target_arch = "wasm32"))]
 pub fn discord_framework(ui: &mut egui::Ui, label: String, salt: &str) -> bool {
     framework::discord_button(ui, label, salt)
 }

@@ -163,7 +163,7 @@ pub(super) const TABLE: &[(&str, &str)] = &[
     ("Deselect Guides", "Désélectionner les repères"),
     ("DesignCraft Website", "Site web de DesignCraft"),
     ("DesignCraft on GitHub", "DesignCraft sur GitHub"),
-    ("DesignCraft page", "Page DesignCraft"),
+    ("Aha Folio page", "Page Aha Folio"),
     ("Detail pane size", "Taille du volet de détails"),
     ("Detect Edges", "Détecter les contours"),
     ("Dir", "Dir"),

@@ -118,6 +118,11 @@ impl DesignApp {
             && !self.book_unanswered()
     }
 
+    /// A document or the open book has changes that no file holds: what a browser page asks about before it is left.
+    pub fn has_unsaved_work(&self) -> bool {
+        self.book_modified() || self.session.documents().iter().any(|d| d.is_dirty())
+    }
+
     fn book_modified(&self) -> bool {
         self.session.book.as_ref().is_some_and(|b| b.modified)
     }

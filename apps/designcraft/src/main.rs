@@ -323,9 +323,9 @@ fn agents(ctx: &egui::Context, control_port: Option<u16>) -> designcraft_ui_egui
     let save_dir = dir.clone();
     let save: designcraft_ui_egui::agents::SaveFn = Box::new(move |settings, consent| match &save_dir {
         Some(dir) => cli::write_settings(dir, settings, consent).map_err(|e| format!("couldn't save the agent settings: {e}")),
-        None => Err("DesignCraft has no settings folder (no home folder), so the agent settings can't be saved".into()),
+        None => Err("Aha Folio has no settings folder (no home folder), so the agent settings can't be saved".into()),
     });
-    let app = format!("DesignCraft {}", env!("CARGO_PKG_VERSION"));
+    let app = format!("Aha Folio {}", env!("CARGO_PKG_VERSION"));
     let agents = designcraft_ui_egui::agents::Agents::new(dir, app, switch, settings, save, Box::new(agent_scope)).with_consent(consent);
     match control_port {
         Some(port) => agents.launched_with_control(port),

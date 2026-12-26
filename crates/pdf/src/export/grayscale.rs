@@ -10,7 +10,7 @@ pub struct GrayPage {
 /// Assemble neutral page images into a print PDF. Pull rasters in page order and stop at the first error.
 pub fn gray_pdf(pages: impl IntoIterator<Item = Result<GrayPage>>, title: &str) -> Result<Vec<u8>> {
     write::guard(|| {
-        let metadata = Metadata { creator: "DesignCraft".into(), producer: "DesignCraft".into(), title: Some(title.into()), ..Default::default() };
+        let metadata = Metadata { creator: "Aha Folio".into(), producer: "Aha Folio".into(), title: Some(title.into()), ..Default::default() };
         let mut writer = Writer::new(krilla::SerializeSettings::default(), metadata);
         let mut pages = pages.into_iter().peekable();
         if pages.peek().is_none() {

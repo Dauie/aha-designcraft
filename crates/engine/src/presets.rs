@@ -611,7 +611,7 @@ pub fn save<T: PresetKind>(s: &mut Session, name: &str, mut value: T, replace: b
     let folder = folder::<T>(s);
     let exists = user_exists(&folder, &name);
     if exists && load_live(&folder, &name).is_none() {
-        return Err(format!("a preset named `{name}` exists but can't be read; it may come from a newer DesignCraft"));
+        return Err(format!("a preset named `{name}` exists but can't be read; it may come from a newer Aha Folio"));
     }
     if exists && !replace {
         return Err(format!("a preset named `{name}` exists"));
@@ -847,7 +847,7 @@ fn rename_user<T: PresetKind>(s: &mut Session, cmd: &str, name: &str, new_name: 
     let from = stored_name::<T>(s, name);
     // craft-settings moves the file before it checks it, so a hidden preset is refused here and stays in place.
     if load_live(&folder, &from).is_none() {
-        return Err(bad(cmd, format!("the preset `{from}` can't be read; it may come from a newer DesignCraft")));
+        return Err(bad(cmd, format!("the preset `{from}` can't be read; it may come from a newer Aha Folio")));
     }
     let renamed = folder.rename(&from, &to);
     // craft-settings moves the file before it rewrites it, so a failed rename may have moved it.

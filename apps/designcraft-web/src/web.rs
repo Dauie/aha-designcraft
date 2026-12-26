@@ -475,6 +475,8 @@ impl eframe::App for WebShell {
             self.app.status(error);
         }
         let _ = graphics.run_if_healthy(|| self.app.logic(ctx));
+        // Closing or reloading the tab asks first while a document or the open book is unsaved.
+        craft_quit::web::hold_leave(self.app.has_unsaved_work());
         // The baseline is taken in the first pass after one has drawn, before a Preferences window opened later can
         // put its live preview into it.
         let previewing = self.app.ui.dialog.as_ref().is_some_and(|d| d.id == "preferences");
@@ -639,13 +641,13 @@ fn services(inbox: Inbox, ctx: egui::Context) -> Services {
             } else if request.purpose == "shortcuts" {
                 rfd::AsyncFileDialog::new().add_filter("Shortcut set (JSON, InDesign text)", &["json", "txt"])
             } else if request.purpose.starts_with("presets:") {
-                rfd::AsyncFileDialog::new().add_filter("DesignCraft presets", PRESET_EXTS)
+                rfd::AsyncFileDialog::new().add_filter("Aha Folio presets", PRESET_EXTS)
             } else if request.purpose.starts_with("relink") {
                 rfd::AsyncFileDialog::new().add_filter("Graphics", GRAPHIC_EXTS)
             } else if request.purpose == "place" {
                 rfd::AsyncFileDialog::new().add_filter("Graphics", IMAGE_EXTS)
             } else {
-                rfd::AsyncFileDialog::new().add_filter("DesignCraft, IDML or InDesign", DOC_EXTS)
+                rfd::AsyncFileDialog::new().add_filter("Aha Folio, IDML or InDesign", DOC_EXTS)
             };
             // Relink to Folder: the browser's folder picker hands over every graphic in the
             // chosen folder; they arrive together, to relink in one step.

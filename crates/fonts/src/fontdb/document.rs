@@ -55,7 +55,7 @@ impl FontDb {
                 .map(Arc::new)
                 .collect();
             if faces.is_empty() {
-                out.skipped.push(format!("{name}: not a font DesignCraft can read"));
+                out.skipped.push(format!("{name}: not a font Aha Folio can read"));
                 continue;
             }
             total = total.saturating_add(len);

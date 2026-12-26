@@ -98,14 +98,14 @@ pub fn encode_private(snap: &ClipSnapshot) -> Option<Vec<u8>> {
 /// The copy in [`encode_private`]'s bytes. They come from another process, so the document is
 /// read and checked as File › Open reads a file.
 pub fn decode_private(bytes: &[u8]) -> Result<ClipSnapshot, String> {
-    let rest = bytes.strip_prefix(PRIVATE_MAGIC).ok_or("not a DesignCraft clip")?;
-    let (origin, rest) = rest.split_first_chunk::<8>().ok_or("the DesignCraft clip is cut short")?;
-    let (len, rest) = rest.split_first_chunk::<8>().ok_or("the DesignCraft clip is cut short")?;
+    let rest = bytes.strip_prefix(PRIVATE_MAGIC).ok_or("not an Aha Folio clip")?;
+    let (origin, rest) = rest.split_first_chunk::<8>().ok_or("the Aha Folio clip is cut short")?;
+    let (len, rest) = rest.split_first_chunk::<8>().ok_or("the Aha Folio clip is cut short")?;
     let origin = f64::from_le_bytes(*origin);
     if !origin.is_finite() {
-        return Err("the DesignCraft clip's origin is not a number".into());
+        return Err("the Aha Folio clip's origin is not a number".into());
     }
-    let len = usize::try_from(u64::from_le_bytes(*len)).ok().filter(|len| *len <= rest.len()).ok_or("the DesignCraft clip is cut short")?;
+    let len = usize::try_from(u64::from_le_bytes(*len)).ok().filter(|len| *len <= rest.len()).ok_or("the Aha Folio clip is cut short")?;
     let (doc, rest) = rest.split_at(len);
     let copy = rest.strip_prefix(COPY_MARK).and_then(|mark| mark.first_chunk::<8>()).map(|mark| u64::from_le_bytes(*mark));
     let doc = crate::cmd::from_bytes(doc).map_err(|e| e.to_string())?;

@@ -209,6 +209,8 @@ mod framework {
                         asks.push(Ask::Run("file.newSample", json!({})));
                     }
                 });
+                // The original project's community: not in the web edition, whose About links to the original source.
+                #[cfg(not(target_arch = "wasm32"))]
                 GroupBox::new(tr("Join the ArtCraft community"), None).id_salt("start_community").show(ui, |ui, _| {
                     Row::new().id_salt("start_community_row").fill_width().show(ui, |ui, _| {
                         Picture::painter("", ThumbAspect::SQUARE, move |cx, rect| {
@@ -224,7 +226,7 @@ mod framework {
                                 .show(ui);
                             Row::new().id_salt("start_links").wrap(true).show(ui, |ui, _| {
                                 for (text, id) in
-                                    [("DesignCraft page", "help.appPage"), ("GitHub", "help.github"), ("getartcraft.com", "help.website")]
+                                    [("Aha Folio page", "help.appPage"), ("GitHub", "help.github"), ("getartcraft.com", "help.website")]
                                 {
                                     let url = designcraft_engine::links::get(&id[5..]).unwrap_or_default();
                                     if Link::new(text).url(url.to_string()).id_salt(id).show(ui).clicked() {

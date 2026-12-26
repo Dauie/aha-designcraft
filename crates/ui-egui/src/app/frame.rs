@@ -1,6 +1,8 @@
 #[cfg(not(target_arch = "wasm32"))]
 use super::json;
-use super::{DesignApp, canvas, chrome, new_document, now_ms, theme, updates_ui};
+#[cfg(not(target_arch = "wasm32"))]
+use super::updates_ui;
+use super::{DesignApp, canvas, chrome, new_document, now_ms, theme};
 
 impl DesignApp {
     /// Install the UI fonts on the first frame, and again when the language or the system fonts change.
@@ -28,6 +30,7 @@ impl DesignApp {
         // A linked image loaded in the background (to draw it): text wraps around its outline.
         self.session.refresh_outlines_after_image_loads();
         self.drain_control(ctx);
+        #[cfg(not(target_arch = "wasm32"))]
         updates_ui::tick(self, ctx);
         #[cfg(not(target_arch = "wasm32"))]
         self.poll_copy();

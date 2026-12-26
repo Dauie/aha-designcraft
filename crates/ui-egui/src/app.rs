@@ -7,8 +7,9 @@ use super::{
     ControlRequest, ControlResponse, DesignApp, HashMap, InputGeneration, LivePreview, QuitState, Receiver, SCREENSHOT_MAX_AGGREGATE_BYTES,
     SCREENSHOT_MAX_IMAGE_BYTES, SCREENSHOT_MAX_REQUESTS, ScreenshotGeometry, Sender, Session, ShotRequest, UiRequest, Value, ViewInfo, about, canvas,
     chrome, cursors, dialogs, json, menus, new_document, page_history, panel_docking, screen_picker, shortcut_import, story_editor, theme, toolbar,
-    updates_ui,
 };
+#[cfg(not(target_arch = "wasm32"))]
+use super::updates_ui;
 
 pub(crate) mod clipboard;
 mod commands;
@@ -231,6 +232,7 @@ impl DesignApp {
             opening: Vec::new(),
             cursors: cursors::Images::default(),
             live_preview: LivePreview::default(),
+            #[cfg(not(target_arch = "wasm32"))]
             updates_rt: updates_ui::Runtime::default(),
             data_merge_notice: None,
             clipboard_size_status: None,
@@ -489,6 +491,7 @@ impl DesignApp {
         dialogs::show_in(self, &ctx, ui.is_enabled());
         screen_picker::show(self, ui);
         about::show(self, &ctx);
+        #[cfg(not(target_arch = "wasm32"))]
         updates_ui::show(self, ui);
         menus::palette(self, &ctx);
         // Nothing else holds egui focus: the canvas does, so the runtime leaves Escape, Tab and the clipboard to the app.

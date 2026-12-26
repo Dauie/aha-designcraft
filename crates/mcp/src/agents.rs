@@ -30,7 +30,7 @@ use crate::headless::Headless;
 /// The id the ArtCraft Launcher's app list names DesignCraft by (its catalog id).
 pub const LAUNCHER_APP_ID: &str = "designcraft";
 /// The app's name in messages and its default agent folder (`Documents/ArtCraft/Agents/DesignCraft`).
-pub const APP_NAME: &str = "DesignCraft";
+pub const APP_NAME: &str = "Aha Folio";
 /// The desktop app's file name beside the CLI (without `.exe`).
 pub const APP_EXE: &str = "designcraft";
 /// The agent settings in the settings folder: `{"controlPort", "readRoot", "writeRoot",

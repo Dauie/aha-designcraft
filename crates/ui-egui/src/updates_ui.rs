@@ -1,61 +1,38 @@
-//! Software updates, background check at startup, and startup prompt modal.
+//! Software updates, background check at startup, and startup prompt modal (desktop builds only).
 
 use serde_json::Value;
 
 use crate::DesignApp;
 
-#[cfg(not(target_arch = "wasm32"))]
 use craft_ui_panels::dialog::DialogHost;
-#[cfg(not(target_arch = "wasm32"))]
 use craft_update::stack_dialogs::{CheckChoice, UpdateCheckDialog};
-#[cfg(not(target_arch = "wasm32"))]
 use craft_update::updater::Status;
-#[cfg(not(target_arch = "wasm32"))]
 use craft_update::updater::{Action, Updater};
 
 pub(crate) struct Runtime {
-    #[cfg(not(target_arch = "wasm32"))]
     updater: Updater,
-    #[cfg(not(target_arch = "wasm32"))]
     dialogs: DialogHost,
     /// The desktop app turns the check at start on; tests and the web build leave it off.
-    #[cfg(not(target_arch = "wasm32"))]
     startup_check: bool,
-    #[cfg(not(target_arch = "wasm32"))]
     check_requested: bool,
     /// The context of the last frame, to wake the UI when a check is queued from a menu callback.
-    #[cfg(not(target_arch = "wasm32"))]
     repaint: Option<egui::Context>,
-    /// The web build has no updater; its Help ▸ Check for Updates opens a window with a fixed message.
-    #[cfg(target_arch = "wasm32")]
-    pub(crate) manual_window_open: bool,
     /// A copy whose updates another program installs (a Launcher Nightly): Help ▸ Check for Updates
     /// says so, and the updater never runs or offers a build that would replace this channel.
-    #[cfg(not(target_arch = "wasm32"))]
     managed: Option<&'static str>,
     /// The managed-copy message window is open.
-    #[cfg(not(target_arch = "wasm32"))]
     managed_window_open: bool,
 }
 
 impl Default for Runtime {
     fn default() -> Self {
         Self {
-            #[cfg(not(target_arch = "wasm32"))]
             updater: Updater::new(&crate::UPDATE_APP, env!("CARGO_PKG_VERSION")),
-            #[cfg(not(target_arch = "wasm32"))]
             dialogs: DialogHost::new(),
-            #[cfg(not(target_arch = "wasm32"))]
             startup_check: false,
-            #[cfg(not(target_arch = "wasm32"))]
             check_requested: false,
-            #[cfg(not(target_arch = "wasm32"))]
             repaint: None,
-            #[cfg(target_arch = "wasm32")]
-            manual_window_open: false,
-            #[cfg(not(target_arch = "wasm32"))]
             managed: None,
-            #[cfg(not(target_arch = "wasm32"))]
             managed_window_open: false,
         }
     }
@@ -63,14 +40,12 @@ impl Default for Runtime {
 
 impl DesignApp {
     /// Whether the app asks for a newer release when it starts (off until the desktop app turns it on).
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn set_startup_update_check(&mut self, on: bool) {
         self.updates_rt.startup_check = on;
     }
 
     /// This copy's updates are installed by `who` (the Launcher for a Nightly): no check, no offer,
     /// and Help ▸ Check for Updates explains who updates it.
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn set_updates_managed(&mut self, who: Option<&'static str>) {
         self.updates_rt.managed = who;
         if who.is_some() {
@@ -80,58 +55,43 @@ impl DesignApp {
     }
 
     /// Whether another program installs this copy's updates.
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn updates_managed(&self) -> bool {
         self.updates_rt.managed.is_some()
     }
 }
 
 pub(crate) fn check(app: &mut DesignApp) -> Result<Value, String> {
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        if app.updates_rt.managed.is_some() {
-            // Explain the Launcher instead of offering a build that would replace this channel.
-            app.updates_rt.managed_window_open = true;
-            if let Some(ctx) = &app.updates_rt.repaint {
-                ctx.request_repaint();
-            }
-            return Ok(Value::Null);
-        }
-        app.updates_rt.check_requested = true;
+    if app.updates_rt.managed.is_some() {
+        // Explain the Launcher instead of offering a build that would replace this channel.
+        app.updates_rt.managed_window_open = true;
         if let Some(ctx) = &app.updates_rt.repaint {
             ctx.request_repaint();
         }
-        Ok(Value::Null)
+        return Ok(Value::Null);
     }
-    #[cfg(target_arch = "wasm32")]
-    {
-        app.updates_rt.manual_window_open = true;
-        Ok(Value::Null)
+    app.updates_rt.check_requested = true;
+    if let Some(ctx) = &app.updates_rt.repaint {
+        ctx.request_repaint();
     }
+    Ok(Value::Null)
 }
 
 pub(crate) fn tick(app: &mut DesignApp, ctx: &egui::Context) {
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        let rt = &mut app.updates_rt;
-        rt.repaint = Some(ctx.clone());
-        if rt.managed.is_some() {
-            // Never tick a managed copy's updater: it would offer the stable channel's build.
-            return;
-        }
-        if std::mem::take(&mut rt.check_requested) {
-            rt.updater.check_now();
-        } else if rt.startup_check {
-            rt.updater.check_at_start();
-        }
-        rt.updater.tick(ctx);
+    let rt = &mut app.updates_rt;
+    rt.repaint = Some(ctx.clone());
+    if rt.managed.is_some() {
+        // Never tick a managed copy's updater: it would offer the stable channel's build.
+        return;
     }
-    #[cfg(target_arch = "wasm32")]
-    let _ = (app, ctx);
+    if std::mem::take(&mut rt.check_requested) {
+        rt.updater.check_now();
+    } else if rt.startup_check {
+        rt.updater.check_at_start();
+    }
+    rt.updater.tick(ctx);
 }
 
 /// Show every non-idle check result (including the previous install's outcome), never over the update prompt.
-#[cfg(not(target_arch = "wasm32"))]
 fn sync_result_dialog(dialogs: &mut DialogHost, ctx: &egui::Context, status: &Status, prompt_open: bool) {
     if prompt_open || matches!(status, Status::Idle) {
         if dialogs.cancel::<UpdateCheckDialog>(ctx) {
@@ -151,49 +111,40 @@ fn sync_result_dialog(dialogs: &mut DialogHost, ctx: &egui::Context, status: &St
 pub(crate) fn show(app: &mut DesignApp, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
     let own = crate::dialogs::framework::own_windows(app);
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        let rt = &mut app.updates_rt;
-        if let Some(who) = rt.managed {
-            if rt.managed_window_open {
-                let tr = |s: &str| crate::i18n::tr(&app.ui.language, s).to_string();
-                let message = tr("Updates are managed by {who}.").replace("{who}", who);
-                rt.managed_window_open = message_dialog(&ctx, own, "updates_managed_dialog", tr("DesignCraft Updates"), message, tr("OK"));
-            }
-            return;
+    let rt = &mut app.updates_rt;
+    if let Some(who) = rt.managed {
+        if rt.managed_window_open {
+            let tr = |s: &str| crate::i18n::tr(&app.ui.language, s).to_string();
+            let message = tr("Updates are managed by {who}.").replace("{who}", who);
+            rt.managed_window_open = message_dialog(&ctx, own, "updates_managed_dialog", tr("Aha Folio Updates"), message, tr("OK"));
         }
-        // Start installing and ask to close only with no unsaved documents. The install helper starts at exit.
-        let clean = !app.session.documents().iter().any(|d| d.is_dirty());
-        let installing = rt.updater.is_installing();
-        match rt.updater.run(&mut rt.dialogs, clean) {
-            Action::OpenUrl(url) => ctx.open_url(egui::OpenUrl::new_tab(url)),
-            Action::Close => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+        return;
+    }
+    // Start installing and ask to close only with no unsaved documents. The install helper starts at exit.
+    let clean = !app.session.documents().iter().any(|d| d.is_dirty());
+    let installing = rt.updater.is_installing();
+    match rt.updater.run(&mut rt.dialogs, clean) {
+        Action::OpenUrl(url) => ctx.open_url(egui::OpenUrl::new_tab(url)),
+        Action::Close => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+        _ => {}
+    }
+    if !installing && rt.updater.is_installing() {
+        // The worker started after this frame's tick, so wake the tick that starts polling it.
+        ctx.request_repaint();
+    }
+    sync_result_dialog(&mut rt.dialogs, &ctx, rt.updater.status(), rt.updater.prompt_open());
+    rt.dialogs.run(ui);
+    if let Some(answer) = rt.dialogs.take::<UpdateCheckDialog>() {
+        match answer.ok() {
+            Some(CheckChoice::CheckNow | CheckChoice::CheckAgain) => rt.check_requested = true,
+            Some(CheckChoice::RestartToUpdate) => rt.updater.restart_to_update(),
+            Some(CheckChoice::Close) | None => rt.updater.dismiss_status(),
+            // Update and Download are choices of the separate update prompt, not this status dialog.
             _ => {}
         }
-        if !installing && rt.updater.is_installing() {
-            // The worker started after this frame's tick, so wake the tick that starts polling it.
-            ctx.request_repaint();
-        }
-        sync_result_dialog(&mut rt.dialogs, &ctx, rt.updater.status(), rt.updater.prompt_open());
-        rt.dialogs.run(ui);
-        if let Some(answer) = rt.dialogs.take::<UpdateCheckDialog>() {
-            match answer.ok() {
-                Some(CheckChoice::CheckNow | CheckChoice::CheckAgain) => rt.check_requested = true,
-                Some(CheckChoice::RestartToUpdate) => rt.updater.restart_to_update(),
-                Some(CheckChoice::Close) | None => rt.updater.dismiss_status(),
-                // Update and Download are choices of the separate update prompt, not this status dialog.
-                _ => {}
-            }
-            ctx.request_repaint();
-        }
+        ctx.request_repaint();
     }
 
-    #[cfg(target_arch = "wasm32")]
-    if app.updates_rt.manual_window_open {
-        let tr = |s: &str| crate::i18n::tr(&app.ui.language, s).to_string();
-        let message = tr("Update check is not supported in the web browser.");
-        app.updates_rt.manual_window_open = message_dialog(&ctx, own, "updates_web_dialog", tr("DesignCraft Updates"), message, tr("OK"));
-    }
 }
 
 /// A message window of the updater: `title` over `message`, with one OK button, as a framework dialog in its own layer.
@@ -229,7 +180,6 @@ mod tests {
     use designcraft_engine::Session;
 
     #[test]
-    #[cfg(not(target_arch = "wasm32"))]
     fn a_managed_copy_never_checks_and_explains_who_updates_it() {
         let mut app = DesignApp::new(Session::new(), Default::default());
         app.set_startup_update_check(true);
@@ -247,7 +197,6 @@ mod tests {
     /// Successor of the managed-copy window's egui `Window`: the framework dialog shows who updates this copy, stays open
     /// while nothing answers it, and Enter (its OK) closes it.
     #[test]
-    #[cfg(not(target_arch = "wasm32"))]
     fn the_managed_copy_dialog_shows_who_updates_it_and_enter_closes_it() {
         let mut app = DesignApp::new(Session::new(), Default::default());
         app.set_updates_managed(Some("ArtCraft Launcher"));
@@ -272,7 +221,7 @@ mod tests {
         }
         assert!(app.updates_rt.managed_window_open, "the dialog stays open while nothing answers it");
         assert!(labels.iter().any(|l| l == "Updates are managed by ArtCraft Launcher."), "the dialog says who updates this copy: {labels:?}");
-        assert!(labels.iter().any(|l| l == "DesignCraft Updates"), "the dialog has its title: {labels:?}");
+        assert!(labels.iter().any(|l| l == "Aha Folio Updates"), "the dialog has its title: {labels:?}");
         for pressed in [true, false] {
             frame(
                 &mut app,
@@ -286,9 +235,6 @@ mod tests {
     #[test]
     fn default_runtime_is_idle() {
         let rt = Runtime::default();
-        #[cfg(target_arch = "wasm32")]
-        assert!(!rt.manual_window_open);
-        #[cfg(not(target_arch = "wasm32"))]
         {
             assert!(!rt.startup_check);
             assert!(!rt.updater.prompt_open());
@@ -297,7 +243,6 @@ mod tests {
     }
 
     /// The pinned updater polls its offer worker instead of asking it to repaint on completion.
-    #[cfg(not(target_arch = "wasm32"))]
     fn offer_and_wait(updater: &mut Updater, release: craft_update::Release) {
         let ctx = egui::Context::default();
         updater.offer(release);
@@ -313,7 +258,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg(not(target_arch = "wasm32"))]
     fn startup_prompt_shows_and_closes() {
         use craft_update::stack_dialogs::UpdatePromptDialog;
 
@@ -349,7 +293,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg(not(target_arch = "wasm32"))]
     fn result_window_shows_every_status_but_idle() {
         let ctx = egui::Context::default();
         let mut dialogs = DialogHost::new();

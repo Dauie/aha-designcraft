@@ -55,6 +55,8 @@ craft-keymap = { git = "https://github.com/storytold/craft-libs", rev = "48083dd
 craft-menu = { git = "https://github.com/storytold/craft-libs", rev = "48083dd36e06fd27bea8f64c15627e7e7fa20ffc" }
 # Separations, ink coverage and the ink manager; same revision as craft-pdf and the krilla patch.
 craft-prepress = { git = "https://github.com/storytold/craft-libs", rev = "48083dd36e06fd27bea8f64c15627e7e7fa20ffc", version = "=0.1.0", features = ["flatten"] }
+# The browser's question before a tab with unsaved work is left (web build).
+craft-quit = { git = "https://github.com/storytold/craft-libs", rev = "48083dd36e06fd27bea8f64c15627e7e7fa20ffc", version = "=0.1.0" }
 # craft-update: app-specific pretend versions apply to startup and manual checks.
 craft-update = { git = "https://github.com/storytold/craft-libs", version = "=0.1.0", rev = "48083dd36e06fd27bea8f64c15627e7e7fa20ffc", features = ["ui"] }
 # Shared nightly-v1 profile isolation, launch protocol, and security fence (craft-libs).

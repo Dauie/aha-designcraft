@@ -60,6 +60,8 @@ pub mod story_editor;
 pub mod taskbar;
 pub mod theme;
 pub mod toolbar;
+// Aha Store updates the web edition: it has no update check and no window about one.
+#[cfg(not(target_arch = "wasm32"))]
 pub mod updates_ui;
 pub mod widgets;
 pub mod windowing;
@@ -451,6 +453,7 @@ pub struct DesignApp {
     /// The Opacity pilot field's Tab stops from the last pass, as the framework recorded them (index, rect):
     /// the geometry a test needs to say whether the keyboard landed on the component or beside it.
     pub(crate) framework_opacity_component_stops: Vec<(usize, egui::Rect)>,
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) updates_rt: updates_ui::Runtime,
     /// What the Data Merge panel's last command reported (a refusal or warnings), shown in the panel.
     pub(crate) data_merge_notice: Option<panels::datamerge::Notice>,
