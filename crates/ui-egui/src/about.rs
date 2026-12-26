@@ -3,7 +3,9 @@
 //! apps; Contributors and Models are the compiled-in credits (`crate::credits`).
 
 use designcraft_engine::links;
-use egui::{Color32, Rect, Stroke, pos2, vec2};
+#[cfg(not(target_arch = "wasm32"))]
+use egui::Stroke;
+use egui::{Color32, Rect, pos2, vec2};
 use serde_json::json;
 
 use crate::DesignApp;
@@ -111,7 +113,9 @@ mod framework {
     use craft_ui_widgets::buttons::{Button, Link};
     use craft_ui_widgets::choice::Segmented;
     use craft_ui_widgets::contract::{Bind, Entry, LeastWidth, Politeness, Props as _, Show as _, ShowContainer as _, Sizing, announce};
-    use craft_ui_widgets::display::{Divider, Picture, PictureSize, Shade, Text};
+    #[cfg(not(target_arch = "wasm32"))]
+    use craft_ui_widgets::display::Divider;
+    use craft_ui_widgets::display::{Picture, PictureSize, Shade, Text};
     use craft_ui_widgets::layout_components::{Row, Stack};
     use craft_ui_widgets::list::{ThumbAspect, ThumbSize};
     #[cfg(not(target_arch = "wasm32"))]
