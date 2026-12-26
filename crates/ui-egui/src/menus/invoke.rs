@@ -71,6 +71,11 @@ fn activate_inner(app: &mut DesignApp, id: &str, params: &Value) {
         return;
     }
     if params.is_null() && id == "file.print" {
+        // The browser gives no printer: said at once, not after the dialog was filled in.
+        if cfg!(target_arch = "wasm32") {
+            app.status("The web edition can't print. Export a PDF and print that.");
+            return;
+        }
         crate::dialogs::open_print(app);
         return;
     }
