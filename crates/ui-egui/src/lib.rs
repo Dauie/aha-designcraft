@@ -34,6 +34,7 @@ mod icon_data;
 pub mod icons;
 mod ink_manager;
 pub mod keys;
+pub mod keystrokes;
 #[cfg(not(target_arch = "wasm32"))]
 mod links_worker;
 pub mod list_select;
@@ -408,6 +409,8 @@ pub struct DesignApp {
     pub(crate) input_source: Option<String>,
     /// The system IME must drop its marked text (see [`Self::take_ime_discard`]).
     pub(crate) ime_discard: bool,
+    /// Hands the keys of a slow frame over in steps ([`keystrokes`]).
+    pub(crate) keystrokes: keystrokes::Keystrokes,
     /// The canvas asked for the system IME in the last frame (the web build's text input has the
     /// keyboard then).
     pub(crate) canvas_ime: bool,

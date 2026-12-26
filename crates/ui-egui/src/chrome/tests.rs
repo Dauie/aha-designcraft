@@ -1730,3 +1730,21 @@ fn the_in_window_menu_bar_keeps_ampersands_in_names() {
         assert!(h.query_all_by_label(name).next().is_some(), "{name}");
     }
 }
+
+#[test]
+fn letters_typed_after_return_in_one_slow_frame_do_not_change_the_command() {
+    let mut h = searching();
+    h.state_mut().app.run("edit.selectAll", serde_json::json!({})).unwrap();
+    h.run_steps(2);
+    let key = |pressed| egui::Event::Key { key: egui::Key::Enter, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE };
+    let group = crate::i18n::tr("de", "Group").to_lowercase();
+    h.input_mut().events.extend([egui::Event::Text(group), key(true), key(false), egui::Event::Text("q".into())]);
+    for _ in 0..12 {
+        let mut raw = std::mem::take(h.input_mut());
+        let ctx = h.ctx.clone();
+        h.state_mut().app.raw_input_hook(&ctx, &mut raw);
+        *h.input_mut() = raw;
+        h.step();
+    }
+    assert_eq!(items(&h).0, 1, "the two frames are grouped");
+}

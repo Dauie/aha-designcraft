@@ -101,6 +101,11 @@ impl DesignApp {
     /// Inject synthetic events (one pointer event per host iteration), retaining control
     /// provenance until a settled UI pass has actually taken the batch.
     pub fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        // First, and before the injected events, which come one step a frame already. A Type tool caret types without
+        // an egui field.
+        let place = if self.session.wants_text() { crate::keystrokes::Place::Field } else { crate::keystrokes::Place::of(ctx) };
+        self.keystrokes.hand_over(ctx, raw, place);
+
         // The runtime's documented per-frame step (`runtime::frame::set_input`, "before the pass, from eframe's
         // `App::raw_input_hook`"): it is what gives the framework's focus/key services their `RootEnv` and host
         // for the coming pass. Without it `install` still takes the window's keys (docs, "Host the runtime from

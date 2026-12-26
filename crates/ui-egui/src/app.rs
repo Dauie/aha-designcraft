@@ -215,6 +215,7 @@ impl DesignApp {
             ime_marked: None,
             input_source: None,
             ime_discard: false,
+            keystrokes: Default::default(),
             canvas_ime: false,
             ime_tracker: egui::ime_context::ImeContextTracker::new(),
             pending_ime_delete: None,
