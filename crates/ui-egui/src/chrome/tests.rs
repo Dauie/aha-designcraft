@@ -1536,17 +1536,39 @@ fn app_bar_shows_the_app_icon_before_home_without_adding_an_image_node() {
 fn app_bar_icon_decodes_distinct_rounded_tiles_for_stable_and_nightly() {
     let stable = super::app_bar::app_icon_image(crate::channel::Channel::Stable);
     let nightly = super::app_bar::app_icon_image(crate::channel::Channel::NightlyV1);
-    for (name, img) in [("stable", &stable), ("nightly", &nightly)] {
+    // The stable mark has transparent space inside it as well as around it. Compare both
+    // pictures with their own artwork reduced to the actual title-bar texture, not an old tile.
+    let stable_png = include_bytes!("../../../../assets/app-icon/hicolor/128x128/apps/ai.storyteller.designcraft.png");
+    let nightly_png = include_bytes!("../../../../assets/app-icon/designcraft-nightly.png");
+    for (name, img, png) in [("stable", &stable, stable_png.as_slice()), ("nightly", &nightly, nightly_png.as_slice())] {
         let [w, h] = img.size;
-        assert!(w > 1 && w == h, "{name}: unexpected icon dimensions {:?}", img.size);
-        assert_eq!(img.pixels[0].a(), 0, "{name}: rounded corner must remain transparent");
-        assert_eq!(img.pixels[(h / 2) * w + w / 2].a(), 255, "{name}: centre pixel must be opaque");
+        assert_eq!([w, h], [32, 32], "{name}: title-bar texture size");
+        let source = designcraft_render::decode_pixmap(png).expect("bundled app icon decodes");
+        let (sw, sh) = (usize::from(source.width()), usize::from(source.height()));
+        assert_eq!((sw % w, sh % h), (0, 0), "{name}: artwork fits whole pixel blocks");
+        let (bw, bh) = (sw / w, sh / h);
+        let source_rows: Vec<_> = source.data_as_u8_slice().chunks_exact(sw * 4).collect();
+        let area = (bw * bh) as u32;
+        for (y, rows) in source_rows.chunks_exact(bh).enumerate() {
+            for x in 0..w {
+                let average = |c| {
+                    let sum: u32 = rows
+                        .iter()
+                        .flat_map(|row| row[x * bw * 4 + c..(x + 1) * bw * 4].iter().step_by(4))
+                        .map(|&v| u32::from(v))
+                        .sum();
+                    ((sum + area / 2) / area) as u8
+                };
+                let expected = egui::Color32::from_rgba_premultiplied(average(0), average(1), average(2), average(3));
+                assert_eq!(img.pixels[y * w + x], expected, "{name}: texture pixel ({x}, {y})");
+            }
+        }
+        assert_eq!(img.pixels[0].a(), 0, "{name}: the outside corner stays transparent");
     }
-    let stable_edge = stable.pixels[2 * stable.size[0] + stable.size[0] / 2];
-    let nightly_edge = nightly.pixels[2 * nightly.size[0] + nightly.size[0] / 2];
-    assert_eq!(stable_edge.a(), 255);
-    assert_eq!(nightly_edge.a(), 255);
-    assert_ne!(stable_edge, nightly_edge, "stable and nightly tiles must keep distinct background fields");
+    let [w, h] = nightly.size;
+    assert_eq!(nightly.pixels[(h / 2) * w + w / 2].a(), 255, "nightly tile centre stays opaque");
+    assert_eq!(nightly.pixels[2 * w + w / 2].a(), 255, "nightly retains its filled tile background");
+    assert_ne!(stable.pixels, nightly.pixels, "the channels use distinct artwork");
 }
 
 #[test]

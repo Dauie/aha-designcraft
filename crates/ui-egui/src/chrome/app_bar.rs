@@ -77,7 +77,7 @@ mod framework {
     use craft_ui_widgets::text::TextField;
     use std::cell::RefCell;
 
-    /// 128 px stable full-bleed rounded tile (`#7bb51c` field), averaged down to `ICON_TEXTURE_SIDE` when decoded.
+    /// 128 px stable mark with transparent cutouts, averaged down to `ICON_TEXTURE_SIDE` when decoded.
     const STABLE_ICON_PNG: &[u8] = include_bytes!("../../../../assets/app-icon/hicolor/128x128/apps/ai.storyteller.designcraft.png");
     /// 256 px nightly full-bleed rounded tile (`#26400f` field), matching the window and taskbar icon, averaged down
     /// to `ICON_TEXTURE_SIDE` when decoded.
