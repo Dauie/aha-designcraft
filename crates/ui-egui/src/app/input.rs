@@ -110,6 +110,15 @@ impl DesignApp {
             .take_if(|old| old.viewport == raw.viewport_id)
             .filter(|old| self.synthetic_injected && old.pass == pass && raw.events.starts_with(&old.prefix))
             .map(|old| (old.start, raw.events.drain(old.start..old.prefix.len()).collect::<Vec<_>>()));
+        // A malformed pointer ends its gesture. Normalize it before hand_over records its
+        // retained host prefix, so a hidden hook returns the same bytes to the pacer.
+        for event in &mut raw.events {
+            if let egui::Event::PointerMoved(pos) | egui::Event::PointerButton { pos, .. } = event
+                && !(pos.x.is_finite() && pos.y.is_finite())
+            {
+                *event = egui::Event::PointerGone;
+            }
+        }
         // A Type tool caret types without an egui field.
         let place = if self.session.wants_text() { crate::keystrokes::Place::Field } else { crate::keystrokes::Place::of(ctx) };
         self.keystrokes.hand_over(ctx, raw, place);
@@ -205,15 +214,6 @@ impl DesignApp {
                 if !path.is_empty() {
                     self.pending_drops.push(PendingDrop { path, pointer, system, batch, viewport: raw.viewport_id, generation });
                 }
-            }
-        }
-        // A pointer event at a non-finite position is malformed, and egui refuses NaN positions: it ends the pointer's
-        // gesture instead, so a later release cannot complete an earlier press.
-        for event in &mut raw.events {
-            if let egui::Event::PointerMoved(pos) | egui::Event::PointerButton { pos, .. } = event
-                && !(pos.x.is_finite() && pos.y.is_finite())
-            {
-                *event = egui::Event::PointerGone;
             }
         }
         self.discard_stale_injected_batch(raw, replay_span.clone());

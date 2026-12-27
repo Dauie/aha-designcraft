@@ -2141,6 +2141,35 @@ fn a_new_identical_event_is_not_mistaken_for_the_old_one() {
     }
 }
 
+#[test]
+fn a_malformed_host_pointer_keeps_its_place_before_the_hidden_control_move() {
+    use egui::{Event, pos2};
+    let (mut app, ctx, _) = screenshot_app();
+    let mut raw = hidden_raw();
+    let host_pos = pos2(20.0, 20.0);
+    let control_pos = pos2(10.0, 10.0);
+    raw.events.extend([Event::PointerMoved(pos2(f32::NAN, 0.0)), Event::PointerMoved(host_pos)]);
+    app.control_synthetic.push(Event::PointerMoved(control_pos));
+    let pending = [Event::PointerGone, Event::PointerMoved(host_pos), Event::PointerMoved(control_pos)];
+    let _ = hidden_tick(&mut app, &ctx, &mut raw);
+    assert_eq!(raw.events, pending, "the malformed pointer is normalized before returning the input");
+    let _ = hidden_tick(&mut app, &ctx, &mut raw);
+    assert_eq!(raw.events, pending, "the reset and valid move must not be queued behind the control move");
+    let viewport = raw.viewports.get_mut(&egui::ViewportId::ROOT).unwrap();
+    viewport.minimized = Some(false);
+    viewport.occluded = Some(false);
+    app.raw_input_hook(&ctx, &mut raw);
+    assert_eq!(raw.events, pending);
+    ctx.run_ui(raw, |ui| {
+        app.logic(&ui.ctx().clone());
+        app.ui(ui);
+    }).textures_delta.clear();
+    assert_eq!(ctx.input(|i| i.pointer.latest_pos()), Some(control_pos));
+    let mut next = egui::RawInput::default();
+    app.raw_input_hook(&ctx, &mut next);
+    assert!(next.events.is_empty(), "neither host event was deferred or replayed twice");
+}
+
 /// A font-gated first pass requeues injected input instead of acknowledging it; a later settled pass consumes it.
 #[test]
 fn font_gated_first_pass_requeues_injected_input_instead_of_acknowledging_it() {
