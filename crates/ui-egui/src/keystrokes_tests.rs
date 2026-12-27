@@ -1,4 +1,10 @@
 //! Every test of a form also runs without the repair and must go wrong there.
+//!
+//! The seeded checks exercise pacing, not changes to native input semantics. Named exceptions:
+//! `a_physical_hold_survives_two_idle_frames_but_pacing_does_not` keeps hold state;
+//! `distinct_key_only_steps_still_have_their_own_frames` and
+//! `a_shortcut_keeps_its_modifiers_and_its_clipboard` keep key-only grouping;
+//! `a_waiting_shortcut_is_released_with_its_cmd_key` covers the intentional synthetic release.
 use super::*;
 use egui::{Context, Id, Modifiers, RawInput, TextEdit};
 
@@ -53,6 +59,74 @@ fn split(keys: &mut Keystrokes, events: &mut Vec<Event>, place: Place, new_field
     let more = keys.split(&mut raw, place, new_field, pass);
     *events = raw.events;
     more
+}
+
+fn click() -> Vec<Event> {
+    let pos = egui::pos2(150.0, 250.0);
+    let button = |pressed| Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    vec![Event::PointerMoved(pos), button(true), button(false)]
+}
+
+/// A repeatable generator, with no extra dependencies and a finite workload in every test.
+struct Seed(u64);
+
+impl Seed {
+    fn below(&mut self, limit: usize) -> usize {
+        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (self.0 >> 32) as usize % limit
+    }
+
+    fn place(&mut self) -> Place {
+        [Place::Field, Place::Keys, Place::Cells, Place::Entry][self.below(4)]
+    }
+
+    fn stroke(&mut self) -> Vec<Event> {
+        match self.below(15) {
+            0 => typed("a", self.below(2) == 0).concat(),
+            1 => typed(" ", self.below(2) == 0).concat(),
+            2 => press(Key::Tab),
+            3 => shifted(Key::Tab),
+            4 => press(Key::Enter),
+            5 => press(Key::End),
+            6 => click(),
+            7 => vec![Event::Paste("pi".into())],
+            8 | 9 => {
+                let paste = self.below(2) == 0;
+                let k = if paste { Key::V } else { Key::F };
+                let ctrl = Modifiers::CTRL;
+                let mut events = vec![Event::ModifiersChanged(ctrl), key(k, true, ctrl)];
+                if paste {
+                    events.push(Event::Paste("paste".into()));
+                }
+                // Native input reports this release. Missing browser Cmd releases have their own test.
+                events.extend([key(k, false, ctrl), Event::ModifiersChanged(Modifiers::NONE)]);
+                events
+            }
+            10 => {
+                let mut repeat = key(Key::Backspace, true, Modifiers::NONE);
+                if let Event::Key { repeat, .. } = &mut repeat {
+                    *repeat = true;
+                }
+                vec![key(Key::Backspace, true, Modifiers::NONE), repeat, key(Key::Backspace, false, Modifiers::NONE)]
+            }
+            11 => vec![Event::WindowFocused(false)],
+            12 => vec![preedit("ri"), commit("日")],
+            13 => [click(), press(Key::End)].concat(),
+            _ => Vec::new(),
+        }
+    }
+
+    fn independent_action(&mut self) -> Vec<Event> {
+        match self.below(7) {
+            0 => press(Key::Tab),
+            1 => press(Key::Enter),
+            2 => press(Key::End),
+            3 => typed(" ", self.below(2) == 0).concat(),
+            4 => vec![key(Key::F, true, Modifiers::CTRL), key(Key::F, false, Modifiers::CTRL)],
+            5 => click(),
+            _ => vec![Event::WindowFocused(false)],
+        }
+    }
 }
 
 /// The frames `events` arrive in, all sent at once.
@@ -142,6 +216,15 @@ fn a_held_key_does_not_run_on() {
     assert_eq!(frames(&held, Place::Cells).len(), 1);
     assert_eq!(frames(&typed("xx", true).concat(), Place::Cells).len(), 2, "pressed twice");
     assert_eq!(frames(&typed("<<", true).concat(), Place::Field).len(), 2, "pressed twice");
+}
+
+#[test]
+fn distinct_key_only_steps_still_have_their_own_frames() {
+    let backspace = press(Key::Backspace);
+    let taps = [backspace.clone(), backspace];
+    assert_eq!(frames(&taps.concat(), Place::Field), taps);
+    let steps = [press(Key::Tab), press(Key::Enter)];
+    assert_eq!(frames(&steps.concat(), Place::Keys), steps);
 }
 
 #[test]
@@ -591,18 +674,110 @@ fn return_space_and_shortcuts_do_not_wait_for_an_unrelated_opener() {
 
 #[test]
 fn end_stays_in_the_same_text_free_frame_as_its_click() {
-    let pos = egui::pos2(7.0, 9.0);
-    let button = |pressed| Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    let click = click();
     let end = press(Key::End);
-    for layout in [
-        [vec![button(true), button(false)], end.clone()].concat(),
-        [vec![button(true)], end.clone(), vec![button(false)]].concat(),
-        [end, vec![button(true), button(false)]].concat(),
+    for events in [
+        [click.clone(), end.clone()].concat(),
+        [click[..2].to_vec(), end.clone(), click[2..].to_vec()].concat(),
+        [end, click].concat(),
     ] {
-        let events = [vec![Event::PointerMoved(pos)], layout].concat();
-        assert_eq!(frames(&events, Place::Field), [events.clone()]);
-        assert_eq!(frames(&events, Place::Keys), [events]);
+        for place in [Place::Field, Place::Keys] {
+            assert_eq!(frames(&events, place), [events.clone()]);
+
+            let mut keys = Keystrokes::default();
+            let mut raw = vec![text("a")];
+            assert!(!split(&mut keys, &mut raw, Place::Field, false, 0));
+            let mut raw = press(Key::Enter);
+            assert!(!split(&mut keys, &mut raw, Place::Field, false, 1));
+            assert!(keys.pacing.is_some_and(|p| p.text_handoff));
+            for pass in 2..8 {
+                assert!(!split(&mut keys, &mut Vec::new(), place, false, pass));
+            }
+            let mut raw = events.clone();
+            assert!(!split(&mut keys, &mut raw, place, false, 8));
+            assert_eq!(raw, events, "the earlier text handoff has expired");
+        }
     }
+}
+
+#[test]
+fn seeded_mixed_frames_conserve_input_and_expire_pacing() {
+    for seed in 1..=2048 {
+        let (mut rng, mut keys) = (Seed(seed), Keystrokes::default());
+        let (mut sent, mut delivered, mut pass) = (Vec::new(), Vec::new(), 0);
+        for _ in 0..(6 + rng.below(13)) {
+            let mut raw: Vec<_> = (0..rng.below(7)).flat_map(|_| rng.stroke()).collect();
+            sent.extend(raw.iter().cloned());
+            split(&mut keys, &mut raw, rng.place(), rng.below(2) == 0, pass);
+            delivered.extend(raw);
+            pass += 1;
+        }
+        for _ in 0..512 {
+            if keys.waiting.is_empty() {
+                break;
+            }
+            let mut raw = Vec::new();
+            split(&mut keys, &mut raw, rng.place(), rng.below(2) == 0, pass);
+            delivered.extend(raw);
+            pass += 1;
+        }
+        assert!(keys.waiting.is_empty(), "queue did not drain, seed {seed}");
+        assert_eq!(delivered, sent, "event conservation and order, seed {seed}");
+        assert_eq!(keys.held, None, "the generator pairs physical presses and releases, seed {seed}");
+
+        for _ in 0..2 {
+            let mut raw = Vec::new();
+            assert!(!split(&mut keys, &mut raw, rng.place(), false, pass));
+            assert!(raw.is_empty());
+            pass += 1;
+        }
+        assert!(keys.pacing.is_none(), "pacing must be fresh after two idle frames, seed {seed}");
+
+        let probe = rng.stroke();
+        let place = rng.place();
+        let mut rested = probe.clone();
+        let mut fresh = probe;
+        let rested_more = split(&mut keys, &mut rested, place, true, pass);
+        let fresh_more = split(&mut Keystrokes::default(), &mut fresh, place, true, pass);
+        assert_eq!((rested, rested_more), (fresh, fresh_more), "idle must make input behave like fresh, seed {seed}");
+    }
+}
+
+#[test]
+fn seeded_independent_actions_match_unpaced_input_without_waiting_text() {
+    for seed in 1..=2048 {
+        let (mut rng, mut keys) = (Seed(seed), Keystrokes::default());
+        for pass in 0..8 {
+            assert!(keys.waiting.is_empty());
+            // No text here: even a Space is a toolbar/canvas action. The next input can arrive
+            // immediately after any of these actions, with or without a separate focus change.
+            let expected = rng.independent_action();
+            let mut raw = expected.clone();
+            assert!(!split(&mut keys, &mut raw, Place::Keys, rng.below(2) == 0, pass), "seed {seed}, pass {pass}");
+            assert_eq!(raw, expected, "an independent stroke must match the unpaced input, seed {seed}, pass {pass}");
+        }
+        let action = rng.independent_action();
+        let mut raw = action.clone();
+        assert!(!split(&mut keys, &mut raw, Place::Field, true, 8), "seed {seed}");
+        assert_eq!(raw, action, "an incidental editor focus change is not a text handoff, seed {seed}");
+    }
+}
+
+#[test]
+fn a_physical_hold_survives_two_idle_frames_but_pacing_does_not() {
+    let mut keys = Keystrokes::default();
+    let mut down = vec![key(Key::Enter, true, Modifiers::NONE)];
+    assert!(!split(&mut keys, &mut down, Place::Keys, false, 0));
+    for pass in 1..3 {
+        assert!(!split(&mut keys, &mut Vec::new(), Place::Keys, false, pass));
+    }
+    assert!(keys.pacing.is_none());
+    assert_eq!(keys.held, Some(Key::Enter));
+    let mut up = vec![key(Key::Enter, false, Modifiers::NONE)];
+    let expected = up.clone();
+    assert!(!split(&mut keys, &mut up, Place::Keys, false, 3));
+    assert_eq!(up, expected);
+    assert_eq!(keys.held, None);
 }
 
 #[test]
