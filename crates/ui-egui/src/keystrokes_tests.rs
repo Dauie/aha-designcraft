@@ -207,10 +207,16 @@ fn a_key_held_over_many_frames_is_not_delayed() {
             assert!(!split(&mut keys, &mut raw, Place::Keys, false, pass), "{held:?}");
             assert_eq!(raw, sent);
         }
-        // Its release may go to another window: the next press is a new one and waits for a field.
+        // Its release may go to another window. Blur must end the held run, but the next
+        // isolated press has no preceding text to wait for.
+        assert_eq!(keys.held, Some(held));
         split(&mut keys, &mut vec![Event::WindowFocused(false)], Place::Keys, false, 20);
+        assert_eq!(keys.held, None);
         let mut raw = if held == Key::Space { vec![text(" "), key(held, true, Modifiers::NONE)] } else { vec![key(held, true, Modifiers::NONE)] };
-        assert!(split(&mut keys, &mut raw, Place::Keys, false, 21), "{held:?}");
+        let sent = raw.clone();
+        assert!(!split(&mut keys, &mut raw, Place::Keys, false, 21), "{held:?}");
+        assert_eq!(raw, sent, "{held:?}");
+        assert_eq!(keys.held, Some(held));
     }
 }
 
@@ -525,6 +531,66 @@ fn what_follows_ctrl_f_goes_into_the_search() {
             }
             assert_ne!(searched(opens_after, 100, &what, false), expected, "the test does not see the fault");
         }
+    }
+}
+
+#[test]
+fn tab_and_shift_tab_are_not_held_by_a_modifier_release() {
+    let mut keys = Keystrokes::default();
+    let mut delivered = Vec::new();
+    let mut sent = Vec::new();
+    for (pass, stroke) in [shifted(Key::Tab), press(Key::Tab), shifted(Key::Tab), press(Key::Tab)].into_iter().enumerate() {
+        let down = stroke.iter().find(|event| is_press(event)).unwrap().clone();
+        sent.extend(stroke.iter().cloned());
+        let mut raw = stroke;
+        split(&mut keys, &mut raw, Place::Keys, false, pass as u64);
+        assert!(raw.contains(&down), "each Tab down reaches its own frame: {raw:?}");
+        delivered.extend(raw);
+    }
+    for pass in 4..8 {
+        let mut raw = Vec::new();
+        split(&mut keys, &mut raw, Place::Keys, false, pass);
+        delivered.extend(raw);
+    }
+    assert_eq!(delivered, sent);
+}
+
+#[test]
+fn return_space_and_shortcuts_do_not_wait_for_an_unrelated_opener() {
+    let ctrl = Modifiers::CTRL;
+    let find = vec![Event::ModifiersChanged(ctrl), key(Key::F, true, ctrl), key(Key::F, false, ctrl), Event::ModifiersChanged(Modifiers::NONE)];
+    for (place, new_field) in [(Place::Keys, false), (Place::Field, true)] {
+        for action in [press(Key::Enter), typed(" ", false).concat(), find.clone()] {
+            let mut keys = Keystrokes::default();
+            let mut opener = find.clone();
+            split(&mut keys, &mut opener, Place::Keys, false, 0);
+            let mut raw = action.clone();
+            split(&mut keys, &mut raw, place, new_field, 1);
+            assert!(raw.iter().any(is_press), "{action:?} waited in {place:?}");
+            let mut rest = Vec::new();
+            for pass in 2..6 {
+                let mut raw = Vec::new();
+                split(&mut keys, &mut raw, place, false, pass);
+                rest.extend(raw);
+            }
+            assert_eq!([opener, raw, rest].concat(), [find.clone(), action].concat());
+        }
+    }
+}
+
+#[test]
+fn end_stays_in_the_same_text_free_frame_as_its_click() {
+    let pos = egui::pos2(7.0, 9.0);
+    let button = |pressed| Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    let end = press(Key::End);
+    for layout in [
+        [vec![button(true), button(false)], end.clone()].concat(),
+        [vec![button(true)], end.clone(), vec![button(false)]].concat(),
+        [end, vec![button(true), button(false)]].concat(),
+    ] {
+        let events = [vec![Event::PointerMoved(pos)], layout].concat();
+        assert_eq!(frames(&events, Place::Field), [events.clone()]);
+        assert_eq!(frames(&events, Place::Keys), [events]);
     }
 }
 

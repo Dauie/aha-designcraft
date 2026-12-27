@@ -59,8 +59,10 @@ pub struct Keystrokes {
     focused: Option<Id>,
     /// A key waits for a new field to be drawn once. Never twice in a row.
     settling: bool,
-    /// The waiting keys arrived together with the last one handed over.
-    burst: bool,
+    /// The preceding step delivered text, which may have just opened an editor.
+    last_text: bool,
+    /// The opener followed real text. A second action may be for the editor reached by that text.
+    text_handoff: bool,
     /// The last key handed over, while it is held down.
     held: Option<Key>,
 }
@@ -90,15 +92,6 @@ enum Step<'a> {
 }
 
 impl Step<'_> {
-    /// Whether it is for a text field that is about to open, even if it comes a frame later.
-    fn is_for_a_field(self) -> bool {
-        match self {
-            Self::Letter(_) | Self::Clipboard | Self::Act(Key::Enter | Key::Tab | Key::Backspace | Key::Delete) => true,
-            Self::Chord(_) => self.opening() == Opening::No,
-            Self::Act(_) | Self::Click => false,
-        }
-    }
-
     fn opening(self) -> Opening {
         match self {
             // On a canvas the space bar may open a search.
@@ -127,6 +120,15 @@ fn step(event: &Event) -> Option<Step<'_>> {
         Event::Copy | Event::Cut | Event::Paste(_) | Event::PasteImage(_) => Some(Step::Clipboard),
         Event::PointerButton { pressed: true, .. } => Some(Step::Click),
         _ => None,
+    }
+}
+
+/// A text payload, not a modifier, release, or clipboard command without data. Space is also a
+/// canvas command; on its own it must not wait for another command's possible editor.
+fn text_payload(event: &Event) -> bool {
+    match event {
+        Event::Paste(_) | Event::PasteImage(_) => true,
+        _ => matches!(step(event), Some(Step::Letter(text)) if text != " "),
     }
 }
 
@@ -195,12 +197,24 @@ fn begin(events: &[Event], from: usize, at: usize) -> usize {
 /// How many of `events` go into this frame, and the place of the last step among them.
 fn first_frame(events: &[Event], place: Place) -> (usize, Option<usize>) {
     let mut last: Option<usize> = None;
+    let text_free = !events.iter().any(|event| matches!(step(event), Some(Step::Letter(_))) || text_payload(event));
     for (at, event) in events.iter().enumerate() {
         match (last, step(event)) {
-            (Some(l), Some(_)) if !together(events, l, at, place) => return (begin(events, l + 1, at), last),
-            (_, Some(_)) => last = Some(at),
+            (Some(l), Some(next)) => {
+                // A native click and its caret/navigation key belong to the same raw frame.
+                // Keep distinct key steps separate, and keep the old pacing if there is text.
+                let pointer_and_key = text_free && matches!((step(&events[l]), next),
+                    (Some(Step::Click), Step::Act(_) | Step::Chord(_)) | (Some(Step::Act(_) | Step::Chord(_)), Step::Click));
+                if !pointer_and_key && !together(events, l, at, place) {
+                    return (begin(events, l + 1, at), last);
+                }
+                if !pointer_and_key || next != Step::Click {
+                    last = Some(at);
+                }
+            }
+            (None, Some(_)) => last = Some(at),
             // Letting Shift go right after Shift+Tab must not make it Tab.
-            (Some(l), None) if matches!(event, Event::ModifiersChanged(_)) && !matches!(step(&events[l]), Some(Step::Letter(_))) => {
+            (Some(l), None) if matches!(event, Event::ModifiersChanged(_)) && !matches!(step(&events[l]), Some(Step::Letter(_) | Step::Click)) => {
                 return (at, last);
             }
             _ => {}
@@ -264,13 +278,18 @@ impl Keystrokes {
             && let Some(next) = step(&waiting[first])
             && !repeats(waiting, first, self.held)
         {
-            self.settling = new_field && !was_settling && matches!(next, Step::Act(_));
-            if self.settling || (opening && self.idle < FRAMES_TO_OPEN && (self.burst || next.is_for_a_field())) {
+            let text = text_payload(&waiting[first])
+                || (next == Step::Letter(" ") && waiting[first + 1..].iter().any(text_payload));
+            self.settling = new_field && !was_settling && self.last_text && self.idle == 0 && matches!(next, Step::Act(_));
+            if self.settling || (opening && self.idle < FRAMES_TO_OPEN && (text || self.text_handoff)) {
                 (count, last) = (begin(waiting, 0, first), None);
             }
         }
         match last.and_then(|at| step(&waiting[at])) {
             Some(step) => {
+                let delivered_text = waiting[..count].iter().any(text_payload);
+                self.text_handoff = !delivered_text && self.last_text && self.idle < FRAMES_TO_OPEN;
+                self.last_text = delivered_text;
                 (self.opening, self.idle) = (step.opening(), 0);
                 self.left_field = match step {
                     Step::Act(Key::Enter | Key::Tab) | Step::Click => matches!(place, Place::Field | Place::Entry),
@@ -294,9 +313,8 @@ impl Keystrokes {
             }
             raw.events.push(event);
         }
-        self.burst = !self.waiting.is_empty();
         self.handed = (!raw.events.is_empty()).then(|| (pass, raw.events.clone()));
-        self.burst
+        !self.waiting.is_empty()
     }
 
     /// Moves the events of `raw` from `start` on to the waiting ones, each with its Latin character.
