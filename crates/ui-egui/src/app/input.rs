@@ -101,10 +101,21 @@ impl DesignApp {
     /// Inject synthetic events (one pointer event per host iteration), retaining control
     /// provenance until a settled UI pass has actually taken the batch.
     pub fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
-        // First, and before the injected events, which come one step a frame already. A Type tool caret types without
-        // an egui field.
+        // Hidden ticks return the host input along with the batch we appended after hand_over.
+        // Keep that batch out of typing's replay: it's already paced and still awaits a UI pass.
+        let pending = &self.injected_events;
+        let replay: Vec<_> = if self.synthetic_injected
+            && !pending.is_empty()
+            && let Some(start) = raw.events.windows(pending.len()).rposition(|events| events == pending.as_slice())
+        {
+            raw.events.drain(start..start + pending.len()).collect()
+        } else {
+            Vec::new()
+        };
+        // A Type tool caret types without an egui field.
         let place = if self.session.wants_text() { crate::keystrokes::Place::Field } else { crate::keystrokes::Place::of(ctx) };
         self.keystrokes.hand_over(ctx, raw, place);
+        raw.events.extend(replay);
 
         // The runtime's documented per-frame step (`runtime::frame::set_input`, "before the pass, from eframe's
         // `App::raw_input_hook`"): it is what gives the framework's focus/key services their `RootEnv` and host
