@@ -459,6 +459,29 @@ impl Form {
     }
 }
 
+/// Simulate two hidden hooks and the hook that shows the window, all on the same pending pass.
+fn hook(keys: &mut Keystrokes, ctx: &Context, raw: &mut RawInput, place: Place, replay_empty: bool) {
+    let occluded = |raw: &mut RawInput, hidden| {
+        let info = raw.viewports.entry(ViewportId::ROOT).or_default();
+        info.occluded = Some(hidden);
+        info.minimized = Some(false);
+    };
+    if replay_empty {
+        occluded(raw, true);
+    }
+    keys.hand_over(ctx, raw, place);
+    let waiting_on_empty_pass = replay_empty && raw.events.is_empty() && !keys.waiting.is_empty();
+    if waiting_on_empty_pass {
+        keys.hand_over(ctx, raw, place);
+    }
+    if replay_empty {
+        occluded(raw, false);
+    }
+    if waiting_on_empty_pass {
+        keys.hand_over(ctx, raw, place);
+    }
+}
+
 /// What the fields hold after `strokes`, with `per_frame` of them in each frame.
 fn filled(kind: Kind, opens_after: u32, strokes: &[Vec<Event>], per_frame: usize, repaired: bool) -> ([String; 3], String) {
     let ctx = Context::default();
@@ -490,7 +513,7 @@ fn check(kind: Kind, opens_after: u32, strokes: &[Vec<Event>], expected: [&str; 
 /// A letter opens an editor that keeps Tab for itself, as a sheet's cell does; Tab comes in the very next frame.
 #[test]
 fn tab_right_after_a_field_got_the_keyboard_stays_in_it() {
-    let run = |opener: &str, repaired: bool| {
+    let run = |opener: &str, repaired: bool, replay_empty: bool| {
         let ctx = Context::default();
         let mut keys = Keystrokes::default();
         let (mut open, mut cell, mut other, mut tabs) = (false, String::new(), String::new(), 0);
@@ -498,7 +521,7 @@ fn tab_right_after_a_field_got_the_keyboard_stays_in_it() {
             let mut raw = RawInput { events, ..Default::default() };
             if repaired {
                 let place = if open { Place::Entry } else { Place::Cells };
-                keys.hand_over(&ctx, &mut raw, place);
+                hook(&mut keys, &ctx, &mut raw, place, replay_empty);
             }
             let mut out = ctx.run_ui(raw, |ui| {
                 let id = Id::unique("cell");
@@ -524,8 +547,10 @@ fn tab_right_after_a_field_got_the_keyboard_stays_in_it() {
     };
     for opener in ["5", " "] {
         let expected = (opener.to_owned(), 1);
-        assert_eq!(run(opener, true), expected, "opener: {opener:?}");
-        assert_ne!(run(opener, false), expected, "the test does not see the fault for {opener:?}");
+        for replay_empty in [false, true] {
+            assert_eq!(run(opener, true, replay_empty), expected, "opener: {opener:?}, hidden replay: {replay_empty}");
+        }
+        assert_ne!(run(opener, false, false), expected, "the test does not see the fault for {opener:?}");
     }
 }
 
@@ -570,7 +595,7 @@ fn an_input_method_and_a_paste_between_values() {
 }
 
 /// Ctrl+F while a text is open: the search field gets the keyboard `opens_after` frames after the one that shows it.
-fn searched(before: &str, opens_after: u32, per_frame: usize, what: &[Vec<Event>], repaired: bool) -> (String, String) {
+fn searched(before: &str, opens_after: u32, per_frame: usize, what: &[Vec<Event>], repaired: bool, replay_empty: bool) -> (String, String) {
     let ctx = Context::default();
     let (slide, search) = (Id::unique("slide"), Id::unique("search"));
     let (mut slide_text, mut search_text, mut open) = (String::new(), String::new(), None::<u32>);
@@ -578,7 +603,7 @@ fn searched(before: &str, opens_after: u32, per_frame: usize, what: &[Vec<Event>
     let mut frame = |events: Vec<Event>, start: bool| {
         let mut raw = RawInput { events, ..Default::default() };
         if repaired {
-            keys.hand_over(&ctx, &mut raw, Place::of(&ctx));
+            hook(&mut keys, &ctx, &mut raw, Place::of(&ctx), replay_empty);
         }
         let mut out = ctx.run_ui(raw, |ui| {
             if start {
@@ -613,9 +638,9 @@ fn what_follows_ctrl_f_goes_into_the_search() {
     for what in [typed("needle", false), vec![vec![Event::Paste("needle".into())]], vec![paste]] {
         for opens_after in [0, 1] {
             for per_frame in [1, 2, 3, 5, 100] {
-                assert_eq!(searched("ab", opens_after, per_frame, &what, true), expected, "opens after {opens_after}, {per_frame} in a frame");
+                assert_eq!(searched("ab", opens_after, per_frame, &what, true, false), expected, "opens after {opens_after}, {per_frame} in a frame");
             }
-            assert_ne!(searched("ab", opens_after, 100, &what, false), expected, "the test does not see the fault");
+            assert_ne!(searched("ab", opens_after, 100, &what, false, false), expected, "the test does not see the fault");
         }
     }
 }
@@ -624,8 +649,15 @@ fn what_follows_ctrl_f_goes_into_the_search() {
 fn a_paste_attached_to_ctrl_v_waits_for_a_search_opened_from_idle() {
     let paste = vec![Event::ModifiersChanged(Modifiers::CTRL), key(Key::V, true, Modifiers::CTRL), Event::Paste("needle".into())];
     let expected = (String::new(), "needle".to_owned());
-    assert_eq!(searched("", 1, 100, std::slice::from_ref(&paste), true), expected);
-    assert_ne!(searched("", 1, 100, &[paste], false), expected);
+    assert_eq!(searched("", 1, 100, std::slice::from_ref(&paste), true, false), expected);
+    assert_ne!(searched("", 1, 100, &[paste], false, false), expected);
+}
+
+#[test]
+fn hidden_replays_do_not_age_an_empty_handoff_before_search_opens() {
+    let paste = vec![Event::ModifiersChanged(Modifiers::CTRL), key(Key::V, true, Modifiers::CTRL), Event::Paste("needle".into())];
+    let expected = (String::new(), "needle".to_owned());
+    assert_eq!(searched("", 1, 100, &[paste], true, true), expected);
 }
 
 #[test]
@@ -709,6 +741,22 @@ fn seeded_mixed_frames_conserve_input_and_expire_pacing() {
             let mut raw: Vec<_> = (0..rng.below(7)).flat_map(|_| rng.stroke()).collect();
             sent.extend(raw.iter().cloned());
             split(&mut keys, &mut raw, rng.place(), rng.below(2) == 0, pass);
+            if rng.below(3) == 0 {
+                let age = keys.pacing.map(|p| p.idle);
+                for (returns_input, retained) in [(true, raw.clone()), (false, Vec::new())] {
+                    let mut extra = rng.stroke();
+                    if !returns_input && !raw.is_empty() {
+                        // The host that keeps the handoff returns only fresh input. Give that
+                        // input a distinct prefix: the hook recognizes a returned batch by prefix.
+                        extra.insert(0, Event::Zoom(1.0 + pass as f32 / 64.0));
+                    }
+                    sent.extend(extra.iter().cloned());
+                    let mut replay = [retained.clone(), extra].concat();
+                    split(&mut keys, &mut replay, rng.place(), rng.below(2) == 0, pass);
+                    assert_eq!(replay, retained, "a replay cannot redeliver or advance the frame, seed {seed}, pass {pass}");
+                    assert_eq!(keys.pacing.map(|p| p.idle), age, "a replay cannot age pacing, seed {seed}, pass {pass}");
+                }
+            }
             delivered.extend(raw);
             pass += 1;
         }

@@ -45,8 +45,8 @@ pub struct Keystrokes {
     /// For each of them, the character its key types on the Latin layout
     /// ([`RawInput::latin_layout_chars`]): shortcuts read it in the frame of the key.
     latin: VecDeque<Option<char>>,
-    /// What was handed over last, and after how many passes. While no further pass has run (a
-    /// hidden window), that input is still untaken and nothing may be added to it.
+    /// The last handoff, even when empty, and its pass number. A hidden window can call the hook
+    /// again without a pass running; keep new input queued without advancing pacing again.
     handed: Option<(u64, Vec<Event>)>,
     /// The latest step's possible focus transition; absent after two idle frames.
     pacing: Option<Pacing>,
@@ -338,7 +338,7 @@ impl Keystrokes {
             }
             raw.events.push(event);
         }
-        self.handed = (!raw.events.is_empty()).then(|| (pass, raw.events.clone()));
+        self.handed = Some((pass, raw.events.clone()));
         !self.waiting.is_empty()
     }
 
