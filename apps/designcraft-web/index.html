@@ -7,7 +7,8 @@
   <meta name="apple-mobile-web-app-title" content="Aha Folio">
   <title>Aha Folio</title>
   <link data-trunk rel="icon" type="image/svg+xml" href="../../assets/app-icon/designcraft.svg" />
-  <link data-trunk rel="rust" data-cargo-profile="web-release" data-bin="designcraft-web" data-wasm-opt="z" data-weak-refs />
+  <!-- The web-release profile strips the list of features wasm-opt reads, so they are named here. -->
+  <link data-trunk rel="rust" data-cargo-profile="web-release" data-bin="designcraft-web" data-wasm-opt="z" data-wasm-opt-params="--enable-bulk-memory --enable-bulk-memory-opt --enable-call-indirect-overlong --enable-multivalue --enable-mutable-globals --enable-nontrapping-float-to-int --enable-reference-types --enable-sign-ext" data-weak-refs />
   <link data-trunk rel="copy-file" href="editor.css">
   <link rel="stylesheet" href="./editor.css">
   <!-- aha-store-styles -->
