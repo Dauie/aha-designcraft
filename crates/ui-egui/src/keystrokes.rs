@@ -195,20 +195,22 @@ fn begin(events: &[Event], from: usize, at: usize) -> usize {
 }
 
 /// How many of `events` go into this frame, and the place of the last step among them.
-fn first_frame(events: &[Event], place: Place) -> (usize, Option<usize>) {
+fn first_frame(events: &[Event], place: Place, caret_click: bool) -> (usize, Option<usize>) {
     let mut last: Option<usize> = None;
-    let text_free = !events.iter().any(|event| matches!(step(event), Some(Step::Letter(_))) || text_payload(event));
+    let mut text_free = None;
     for (at, event) in events.iter().enumerate() {
         match (last, step(event)) {
             (Some(l), Some(next)) => {
-                // A native click and its caret/navigation key belong to the same raw frame.
-                // Keep distinct key steps separate, and keep the old pacing if there is text.
-                let pointer_and_key = text_free && matches!((step(&events[l]), next),
-                    (Some(Step::Click), Step::Act(_) | Step::Chord(_)) | (Some(Step::Act(_) | Step::Chord(_)), Step::Click));
-                if !pointer_and_key && !together(events, l, at, place) {
+                // A click and End can target the same caret in one native batch. Do not fold
+                // commits or shortcuts into a click, or change the pacing of a typing burst.
+                let click_and_end = caret_click
+                    && matches!((step(&events[l]), next),
+                        (Some(Step::Click), Step::Act(Key::End)) | (Some(Step::Act(Key::End)), Step::Click))
+                    && *text_free.get_or_insert_with(|| !events.iter().any(|event| matches!(step(event), Some(Step::Letter(_))) || text_payload(event)));
+                if !click_and_end && !together(events, l, at, place) {
                     return (begin(events, l + 1, at), last);
                 }
-                if !pointer_and_key || next != Step::Click {
+                if !click_and_end || next != Step::Click {
                     last = Some(at);
                 }
             }
@@ -266,7 +268,8 @@ impl Keystrokes {
         }
         self.take(raw, 0);
         let waiting = self.waiting.make_contiguous();
-        let (mut count, mut last) = first_frame(waiting, place);
+        let caret_click = place != Place::Entry && !self.text_handoff;
+        let (mut count, mut last) = first_frame(waiting, place, caret_click);
         let opening = match self.opening {
             Opening::No => false,
             Opening::UnlessField => place == Place::Keys,
@@ -278,20 +281,31 @@ impl Keystrokes {
             && let Some(next) = step(&waiting[first])
             && !repeats(waiting, first, self.held)
         {
-            let text = text_payload(&waiting[first])
-                || (next == Step::Letter(" ") && waiting[first + 1..].iter().any(text_payload));
+            // A paste can come attached to a chord (Ctrl+V); inspect everything belonging to
+            // this step, not just the key that announced it. A lone Space is not a backlog.
+            let text = waiting[first..count].iter().any(text_payload)
+                || (next == Step::Letter(" ") && waiting[count..].iter().any(text_payload));
             self.settling = new_field && !was_settling && self.last_text && self.idle == 0 && matches!(next, Step::Act(_));
             if self.settling || (opening && self.idle < FRAMES_TO_OPEN && (text || self.text_handoff)) {
                 (count, last) = (begin(waiting, 0, first), None);
             }
         }
         match last.and_then(|at| step(&waiting[at])) {
-            Some(step) => {
-                let delivered_text = waiting[..count].iter().any(text_payload);
+            Some(last_step) => {
+                let delivered = &waiting[..count];
+                let delivered_text = delivered.iter().any(|event| {
+                    text_payload(event) || (place != Place::Keys && step(event) == Some(Step::Letter(" ")))
+                });
                 self.text_handoff = !delivered_text && self.last_text && self.idle < FRAMES_TO_OPEN;
                 self.last_text = delivered_text;
-                (self.opening, self.idle) = (step.opening(), 0);
-                self.left_field = match step {
+                // End does not erase the focus handoff from its same-frame click.
+                let opener = if last_step == Step::Act(Key::End) && delivered.iter().any(|event| step(event) == Some(Step::Click)) {
+                    Step::Click
+                } else {
+                    last_step
+                };
+                (self.opening, self.idle) = (opener.opening(), 0);
+                self.left_field = match opener {
                     Step::Act(Key::Enter | Key::Tab) | Step::Click => matches!(place, Place::Field | Place::Entry),
                     Step::Act(key) => place == Place::Entry && moves(key),
                     _ => false,

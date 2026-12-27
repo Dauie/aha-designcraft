@@ -407,7 +407,7 @@ fn check(kind: Kind, opens_after: u32, strokes: &[Vec<Event>], expected: [&str; 
 /// A letter opens an editor that keeps Tab for itself, as a sheet's cell does; Tab comes in the very next frame.
 #[test]
 fn tab_right_after_a_field_got_the_keyboard_stays_in_it() {
-    let run = |repaired: bool| {
+    let run = |opener: &str, repaired: bool| {
         let ctx = Context::default();
         let mut keys = Keystrokes::default();
         let (mut open, mut cell, mut other, mut tabs) = (false, String::new(), String::new(), 0);
@@ -434,13 +434,16 @@ fn tab_right_after_a_field_got_the_keyboard_stays_in_it() {
             out.textures_delta.clear();
         };
         (0..3).for_each(|_| frame(Vec::new()));
-        frame(vec![text("5")]);
+        frame(vec![text(opener)]);
         frame(press(Key::Tab));
         (0..5).for_each(|_| frame(Vec::new()));
         (cell, tabs)
     };
-    assert_eq!(run(true), ("5".to_owned(), 1));
-    assert_ne!(run(false), ("5".to_owned(), 1), "the test does not see the fault");
+    for opener in ["5", " "] {
+        let expected = (opener.to_owned(), 1);
+        assert_eq!(run(opener, true), expected, "opener: {opener:?}");
+        assert_ne!(run(opener, false), expected, "the test does not see the fault for {opener:?}");
+    }
 }
 
 const KINDS: [Kind; 4] = [Kind::Plain, Kind::TakenBefore, Kind::TakenAfter, Kind::KeepsFocus];
@@ -484,7 +487,7 @@ fn an_input_method_and_a_paste_between_values() {
 }
 
 /// Ctrl+F while a text is open: the search field gets the keyboard `opens_after` frames after the one that shows it.
-fn searched(opens_after: u32, per_frame: usize, what: &[Vec<Event>], repaired: bool) -> (String, String) {
+fn searched(before: &str, opens_after: u32, per_frame: usize, what: &[Vec<Event>], repaired: bool) -> (String, String) {
     let ctx = Context::default();
     let (slide, search) = (Id::unique("slide"), Id::unique("search"));
     let (mut slide_text, mut search_text, mut open) = (String::new(), String::new(), None::<u32>);
@@ -514,7 +517,7 @@ fn searched(opens_after: u32, per_frame: usize, what: &[Vec<Event>], repaired: b
     };
     (0..3).for_each(|i| frame(Vec::new(), i == 0));
     let find = vec![Event::ModifiersChanged(Modifiers::CTRL), key(Key::F, true, Modifiers::CTRL), key(Key::F, false, Modifiers::CTRL)];
-    let strokes = [typed("ab", false), vec![find, vec![Event::ModifiersChanged(Modifiers::NONE)]], what.to_vec()].concat();
+    let strokes = [typed(before, false), vec![find, vec![Event::ModifiersChanged(Modifiers::NONE)]], what.to_vec()].concat();
     strokes.chunks(per_frame).for_each(|s| frame(s.concat(), false));
     (0..40).for_each(|_| frame(Vec::new(), false));
     (slide_text, search_text)
@@ -527,11 +530,19 @@ fn what_follows_ctrl_f_goes_into_the_search() {
     for what in [typed("needle", false), vec![vec![Event::Paste("needle".into())]], vec![paste]] {
         for opens_after in [0, 1] {
             for per_frame in [1, 2, 3, 5, 100] {
-                assert_eq!(searched(opens_after, per_frame, &what, true), expected, "opens after {opens_after}, {per_frame} in a frame");
+                assert_eq!(searched("ab", opens_after, per_frame, &what, true), expected, "opens after {opens_after}, {per_frame} in a frame");
             }
-            assert_ne!(searched(opens_after, 100, &what, false), expected, "the test does not see the fault");
+            assert_ne!(searched("ab", opens_after, 100, &what, false), expected, "the test does not see the fault");
         }
     }
+}
+
+#[test]
+fn a_paste_attached_to_ctrl_v_waits_for_a_search_opened_from_idle() {
+    let paste = vec![Event::ModifiersChanged(Modifiers::CTRL), key(Key::V, true, Modifiers::CTRL), Event::Paste("needle".into())];
+    let expected = (String::new(), "needle".to_owned());
+    assert_eq!(searched("", 1, 100, std::slice::from_ref(&paste), true), expected);
+    assert_ne!(searched("", 1, 100, &[paste], false), expected);
 }
 
 #[test]
@@ -692,6 +703,15 @@ fn entered(strokes: &[Vec<Event>], per_frame: usize, repaired: bool, asks_egui: 
     }
     assert!(keys.waiting.is_empty(), "nothing waits for ever");
     (sheet.cells.into_iter().collect(), sheet.open.map(|(text, _)| text))
+}
+
+#[test]
+fn a_click_after_a_typed_cell_commit_does_not_discard_the_value() {
+    let pos = egui::pos2(150.0, 250.0);
+    let button = |pressed| Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    let mut strokes = typed("12\n", false);
+    strokes.push(vec![Event::PointerMoved(pos), button(true), button(false)]);
+    assert_eq!(entered(&strokes, 100, true, false), (vec![((0, 0), "12".to_owned())], None));
 }
 
 #[test]
