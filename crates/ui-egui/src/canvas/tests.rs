@@ -3818,6 +3818,25 @@ fn native_gui_click_then_end_in_one_batch_keeps_the_target_caret_at_the_story_en
     }
 }
 
+#[test]
+fn native_type_tool_takes_click_end_tab_and_return_without_an_idle_frame() {
+    let mut f = native_gui_selected_old_click_fixture();
+    let (at, target, old) = (f.at, f.target.clone(), f.old.clone());
+    let tap = |key| [true, false].map(|pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Default::default() });
+    let mut input = vec![egui::Event::PointerMoved(at), native_gui_button(at, true), native_gui_button(at, false)];
+    input.extend(tap(egui::Key::End));
+    native_gui_input(&mut f, input, false);
+    let caret = f.app.session.doc().unwrap().selection.text.unwrap();
+    assert_eq!((caret.story.0, caret.focus), (target.as_u64().unwrap(), "Target story".len()), "End wins in the click batch");
+    let start = f.app.session.journal.len();
+    native_gui_input(&mut f, tap(egui::Key::Tab).to_vec(), false);
+    assert_eq!(story_text(&mut f.app, &target), "Target story\t");
+    native_gui_input(&mut f, tap(egui::Key::Enter).to_vec(), false);
+    assert_eq!(story_text(&mut f.app, &target), "Target story\t\n");
+    assert_eq!(story_text(&mut f.app, &old), NATIVE_GUI_OLD_DEVANAGARI);
+    assert_eq!(f.app.session.journal[start..].iter().filter(|(id, _)| id == "text.insert").count(), 2);
+}
+
 /// Pointer ownership survives a split press/move/release; a real drag selects, release ends it, and later motion cannot continue it.
 #[test]
 fn native_gui_split_click_and_drag_release_keep_pointer_ownership() {
