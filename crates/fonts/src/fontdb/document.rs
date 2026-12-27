@@ -107,7 +107,7 @@ mod tests {
         let r = db.load_document_font_files(files);
         assert_ne!(r.scope, 0);
         assert_eq!(r.faces, 1, "one family and style, from the first file");
-        assert_eq!(r.skipped, ["Document Fonts/broken.ttf: not a font DesignCraft can read"]);
+        assert_eq!(r.skipped, ["Document Fonts/broken.ttf: not a font Aha Folio can read"]);
         let face = db.scoped(r.scope).face(family, "Regular");
         assert!(face.family.eq_ignore_ascii_case(family));
         assert_eq!(face.source, crate::FontSource::DocumentContents("Document Fonts/a.ttf".into()));
