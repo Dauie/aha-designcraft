@@ -475,8 +475,7 @@ impl eframe::App for WebShell {
             self.app.status(error);
         }
         let _ = graphics.run_if_healthy(|| self.app.logic(ctx));
-        // Closing or reloading the tab asks first while a document or the open book is unsaved.
-        craft_quit::web::hold_leave(self.app.has_unsaved_work());
+        self.update_leave_warning();
         // The baseline is taken in the first pass after one has drawn, before a Preferences window opened later can
         // put its live preview into it.
         let previewing = self.app.ui.dialog.as_ref().is_some_and(|d| d.id == "preferences");
@@ -547,6 +546,8 @@ impl eframe::App for WebShell {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let _ = self.graphics.run_if_healthy(|| self.app.ui(ui));
         self.drawn = true;
+        // Menu and canvas edits may change the answer after logic ran.
+        self.update_leave_warning();
     }
 
     fn as_any_mut(&mut self) -> Option<&mut dyn std::any::Any> {
@@ -555,6 +556,11 @@ impl eframe::App for WebShell {
 }
 
 impl WebShell {
+    /// Closing or reloading asks first while a document or the open book is unsaved.
+    fn update_leave_warning(&self) {
+        craft_quit::web::hold_leave(self.app.has_unsaved_work());
+    }
+
     /// Read one drop's plain files in order and hand them to the app as a drop for the active
     /// document; nothing is handed over unless every file can be read.
     fn read_drop(&self, ctx: &egui::Context, dropped: Vec<DroppedPlainFile>) {
