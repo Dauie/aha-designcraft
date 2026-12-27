@@ -167,6 +167,7 @@ impl DesignApp {
             screenshot_epoch: 0,
             synthetic_injected: false,
             injected_events: Vec::new(),
+            injected_replay: None,
             injected_private: false,
             injected_generation: InputGeneration::default(),
             injected_pending: Default::default(),
@@ -515,6 +516,7 @@ impl DesignApp {
             // guard still sees the control provenance.
             self.synthetic_injected = false;
             self.injected_events.clear();
+            self.injected_replay = None;
             self.injected_pending.store(false, std::sync::atomic::Ordering::Relaxed);
             self.injected_settled.store(false, std::sync::atomic::Ordering::Relaxed);
             self.ui_frame_end(&ctx);

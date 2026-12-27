@@ -2099,6 +2099,48 @@ fn hidden_logic_requests_exactly_one_paint_per_tick_until_a_settled_ui_pass() {
     assert_eq!(hidden_paints(&output), 1, "visible() == None is treated like hidden");
 }
 
+#[test]
+fn a_new_identical_event_is_not_mistaken_for_the_old_one() {
+    use egui::{Event, pos2};
+    for (a, b) in [
+        (Event::PointerMoved(pos2(10.0, 10.0)), Event::PointerMoved(pos2(20.0, 20.0))),
+        (Event::Text("a".into()), Event::Text("b".into())),
+    ] {
+        for retained in [true, false] {
+            let (mut app, ctx, _) = screenshot_app();
+            let mut raw = hidden_raw();
+            let leading = Event::PointerMoved(pos2(30.0, 30.0));
+            raw.events.push(leading.clone());
+            app.control_synthetic.push(a.clone());
+            let _ = hidden_tick(&mut app, &ctx, &mut raw);
+            assert_eq!(raw.events, [leading.clone(), a.clone()]);
+            if !retained {
+                // A host filter did not return that prefix. Fresh A is still at the old offset.
+                raw.events.clear();
+            }
+            raw.events.extend([b.clone(), a.clone()]);
+            let _ = hidden_tick(&mut app, &ctx, &mut raw);
+            let first = if retained { vec![leading.clone(), a.clone()] } else { vec![] };
+            assert_eq!(raw.events, first, "only the verified pending prefix may stay in this pass");
+            let mut delivered = Vec::new();
+            for _ in 0..4 {
+                raw.viewports.get_mut(&egui::ViewportId::ROOT).unwrap().minimized = Some(false);
+                raw.viewports.get_mut(&egui::ViewportId::ROOT).unwrap().occluded = Some(false);
+                app.raw_input_hook(&ctx, &mut raw);
+                delivered.extend(raw.events.iter().cloned());
+                ctx.run_ui(std::mem::replace(&mut raw, hidden_raw()), |ui| {
+                    app.logic(&ui.ctx().clone());
+                    app.ui(ui);
+                }).textures_delta.clear();
+            }
+            assert_eq!(delivered, [first, vec![b.clone(), a.clone()]].concat(), "fresh B,A must stay in order");
+            if let Event::PointerMoved(pos) = a {
+                assert_eq!(ctx.input(|i| i.pointer.latest_pos()), Some(pos), "the final pointer must be the fresh A");
+            }
+        }
+    }
+}
+
 /// A font-gated first pass requeues injected input instead of acknowledging it; a later settled pass consumes it.
 #[test]
 fn font_gated_first_pass_requeues_injected_input_instead_of_acknowledging_it() {

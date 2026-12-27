@@ -144,6 +144,14 @@ struct InputGeneration {
     focus: Option<egui::Id>,
 }
 
+/// Where the pending synthetic batch was appended, after the host events in `prefix`.
+struct InjectedReplay {
+    viewport: egui::ViewportId,
+    pass: u64,
+    start: usize,
+    prefix: Vec<egui::Event>,
+}
+
 /// One native file drop captured from the raw input. The generation travelled with it so a
 /// document, dialog or focus change before the next settled UI pass discards the stale drop.
 #[cfg(not(target_arch = "wasm32"))]
@@ -319,9 +327,10 @@ pub struct DesignApp {
     screenshot_epoch: u64,
     /// A synthetic input step was injected and has not yet reached a settled UI pass.
     synthetic_injected: bool,
-    /// The exact events of that batch, so a generation change can remove them from the host's
-    /// pending raw input before they reach a UI pass.
+    /// The original batch for a font-gated retry and clipboard provenance.
     injected_events: Vec<egui::Event>,
+    /// Exact span and enclosing prefix of the batch still in the host's input buffer.
+    injected_replay: Option<InjectedReplay>,
     /// The batch came from the control channel (private clipboard and provenance).
     injected_private: bool,
     /// What the document, dialog and focus were when that batch was injected.

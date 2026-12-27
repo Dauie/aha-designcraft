@@ -1,6 +1,7 @@
 #[cfg(not(target_arch = "wasm32"))]
 use super::PendingDrop;
 use super::{DesignApp, InputGeneration, Value, menus};
+use crate::InjectedReplay;
 
 impl DesignApp {
     /// Keep pending synthetic input and screenshot settlement repainting while the window may be
@@ -103,19 +104,23 @@ impl DesignApp {
     pub fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         // Hidden ticks return the host input along with the batch we appended after hand_over.
         // Keep that batch out of typing's replay: it's already paced and still awaits a UI pass.
-        let pending = &self.injected_events;
-        let replay: Vec<_> = if self.synthetic_injected
-            && !pending.is_empty()
-            && let Some(start) = raw.events.windows(pending.len()).rposition(|events| events == pending.as_slice())
-        {
-            raw.events.drain(start..start + pending.len()).collect()
-        } else {
-            Vec::new()
-        };
+        let pass = ctx.cumulative_pass_nr_for(raw.viewport_id);
+        let replay = self
+            .injected_replay
+            .take_if(|old| old.viewport == raw.viewport_id)
+            .filter(|old| self.synthetic_injected && old.pass == pass && raw.events.starts_with(&old.prefix))
+            .map(|old| (old.start, raw.events.drain(old.start..old.prefix.len()).collect::<Vec<_>>()));
         // A Type tool caret types without an egui field.
         let place = if self.session.wants_text() { crate::keystrokes::Place::Field } else { crate::keystrokes::Place::of(ctx) };
         self.keystrokes.hand_over(ctx, raw, place);
-        raw.events.extend(replay);
+        let replay_span = replay.map(|(old_start, events)| {
+            // The root pacer kept the handed prefix and queued the fresh host suffix. A child
+            // viewport is not paced; put the batch back in its original position there.
+            let start = if raw.viewport_id == egui::ViewportId::ROOT { raw.events.len() } else { old_start };
+            let end = start + events.len();
+            raw.events.splice(start..start, events);
+            start..end
+        });
 
         // The runtime's documented per-frame step (`runtime::frame::set_input`, "before the pass, from eframe's
         // `App::raw_input_hook`"): it is what gives the framework's focus/key services their `RootEnv` and host
@@ -175,6 +180,7 @@ impl DesignApp {
         if self.injected_settled.swap(false, std::sync::atomic::Ordering::Relaxed) {
             self.synthetic_injected = false;
             self.injected_events.clear();
+            self.injected_replay = None;
             self.injected_pending.store(false, std::sync::atomic::Ordering::Relaxed);
             self.injected_private = false;
         }
@@ -210,7 +216,7 @@ impl DesignApp {
                 *event = egui::Event::PointerGone;
             }
         }
-        self.discard_stale_injected_batch(raw);
+        self.discard_stale_injected_batch(raw, replay_span.clone());
         // A batch acknowledged by the previous pass keeps its private provenance through that
         // pass's end hook (the clipboard guard), and is cleared at the next host iteration.
         if !self.synthetic_injected {
@@ -221,6 +227,10 @@ impl DesignApp {
         // While the previous batch is still unapplied (it lives in eframe's pending raw input),
         // inject nothing more: one pointer step per UI pass, not per hidden logic tick.
         if self.synthetic_injected {
+            if let Some(span) = replay_span {
+                self.injected_replay =
+                    Some(InjectedReplay { viewport: raw.viewport_id, pass, start: span.start, prefix: raw.events[..span.end].to_vec() });
+            }
             return;
         }
         let private = !self.control_synthetic.is_empty();
@@ -240,7 +250,9 @@ impl DesignApp {
         self.injected_private = private;
         self.injected_events = batch.clone();
         self.injected_pending.store(true, std::sync::atomic::Ordering::Relaxed);
+        let start = raw.events.len();
         raw.events.extend(batch);
+        self.injected_replay = Some(InjectedReplay { viewport: raw.viewport_id, pass, start, prefix: raw.events.clone() });
         // Held until a settled UI pass runs with the fonts installed; a hidden logic tick, a
         // discarded multipass first pass or a font-gated early return must not acknowledge it.
         self.synthetic_injected = true;
@@ -354,15 +366,14 @@ impl DesignApp {
     /// Drop a batch whose document, dialog or focus changed before a UI pass could take it.
     /// The batch is still in the host's pending raw input; remove exactly the events we appended
     /// (contiguously, in order) so a subsequent forced paint cannot replay stale input.
-    fn discard_stale_injected_batch(&mut self, raw: &mut egui::RawInput) {
+    fn discard_stale_injected_batch(&mut self, raw: &mut egui::RawInput, span: Option<std::ops::Range<usize>>) {
         if !self.synthetic_injected || self.input_generation() == self.injected_generation {
             return;
         }
-        let events = std::mem::take(&mut self.injected_events);
-        if !events.is_empty()
-            && let Some(start) = raw.events.windows(events.len()).rposition(|window| window == events.as_slice())
-        {
-            raw.events.drain(start..start + events.len());
+        self.injected_events.clear();
+        self.injected_replay = None;
+        if let Some(span) = span {
+            raw.events.drain(span);
         }
         self.synthetic_injected = false;
         self.injected_pending.store(false, std::sync::atomic::Ordering::Relaxed);
@@ -376,6 +387,7 @@ impl DesignApp {
         if !std::mem::take(&mut self.synthetic_injected) {
             return;
         }
+        self.injected_replay = None;
         let events = std::mem::take(&mut self.injected_events);
         if !events.is_empty() {
             if self.injected_private {
