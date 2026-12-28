@@ -119,8 +119,10 @@ impl DesignApp {
                 *event = egui::Event::PointerGone;
             }
         }
-        // A Type tool caret types without an egui field.
-        let place = if self.session.wants_text() { crate::keystrokes::Place::Field } else { crate::keystrokes::Place::of(ctx) };
+        use crate::keystrokes::Place;
+        let place = Place::of(ctx);
+        // A Type tool caret types without an egui field, but not while another control takes the keyboard.
+        let place = if place == Place::Keys && crate::canvas::holds_keyboard(self, ctx) && self.session.wants_text() { Place::Field } else { place };
         self.keystrokes.hand_over(ctx, raw, place);
         let replay_span = replay.map(|(old_start, events)| {
             // The root pacer kept the handed prefix and queued the fresh host suffix. A child

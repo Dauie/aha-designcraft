@@ -426,6 +426,12 @@ fn run_ui_part1(app: &mut DesignApp, id: &str, p: &Value) -> Option<Result<Value
             app.pending_window_commands.push(egui::ViewportCommand::BeginResize(edge));
             Ok(Value::Null)
         }
+        // Don't start a new document or file picker in the middle of a browser save. Report the
+        // wait instead of replaying Open later, when browser user activation may be gone.
+        "app.newDocumentDialog" | "app.openDialog" | "app.openRecent" | "app.openPackageFolder" if !app.web_saves.is_empty() => {
+            app.status(super::export::BROWSER_SAVE_PENDING);
+            Err(super::export::BROWSER_SAVE_PENDING.into())
+        }
         "app.newDocumentDialog" => {
             app.ui.dialog = Some(crate::new_document::opening_dialog(app));
             Ok(Value::Null)
