@@ -28,7 +28,7 @@ impl DesignApp {
                 self.quitting = None;
                 return;
             }
-            if self.quitting.is_none() && !self.session.documents().iter().any(|d| d.is_dirty()) && !self.book_modified() {
+            if self.quitting.is_none() && !self.has_unsaved_work() {
                 return;
             }
             if self.quit_approved() {
@@ -59,6 +59,9 @@ impl DesignApp {
             }
         }
         let Some(q) = self.quitting.as_ref() else { return };
+        if !self.web_saves.is_empty() {
+            return;
+        }
         if q.saving.is_some() {
             // Waiting for the save dialog (or the IDML loss question); cancelled, it answers
             // without saving and Quit stops.
@@ -112,7 +115,8 @@ impl DesignApp {
 
     /// Every unsaved document and the open book have an answer, and no question is showing.
     fn quit_approved(&self) -> bool {
-        self.quitting.as_ref().is_some_and(|q| q.pending.is_none() && q.book_pending.is_none())
+        self.web_saves.is_empty()
+            && self.quitting.as_ref().is_some_and(|q| q.pending.is_none() && q.book_pending.is_none())
             && self.ui.dialog.is_none()
             && self.next_unapproved_document().is_none()
             && !self.book_unanswered()
@@ -120,7 +124,7 @@ impl DesignApp {
 
     /// A document or the open book has changes that no file holds: what a browser page asks about before it is left.
     pub fn has_unsaved_work(&self) -> bool {
-        self.book_modified() || self.session.documents().iter().any(|d| d.is_dirty())
+        !self.web_saves.is_empty() || self.book_modified() || self.session.documents().iter().any(|d| d.is_dirty())
     }
 
     fn book_modified(&self) -> bool {
@@ -140,6 +144,12 @@ impl DesignApp {
             .enumerate()
             .find(|(_, d)| d.is_dirty() && q.accepted.get(&d.uid) != Some(&d.revision))
             .map(|(i, d)| (i, d.uid))
+    }
+
+    pub(crate) fn browser_save_unconfirmed(&mut self, uid: u64) {
+        if self.quitting.as_ref().and_then(|q| q.saving) == Some(uid) {
+            self.cancel_quit();
+        }
     }
 
     fn cancel_quit(&mut self) {

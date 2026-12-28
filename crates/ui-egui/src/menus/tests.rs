@@ -4184,10 +4184,9 @@ fn an_appearance_row_shows_its_theme_in_its_mode_and_takes_the_check() {
     assert_eq!(mode_checked(&app), [json!("system")], "only Sync with System is checked of the modes");
 }
 
-/// Web save: a download that couldn't start is an error and leaves the document unsaved; one
-/// that started marks it saved.
+/// A failed handoff or a download whose destination picker is cancelled leaves work unsaved.
 #[test]
-fn web_save_marks_the_document_saved_only_after_the_download_starts() {
+fn web_save_marks_the_document_saved_only_after_the_file_is_written() {
     let dir = tempfile::tempdir().unwrap();
     // The title names a temporary path: on native, file.saveAs writes where the web build doesn't.
     let title = dir.path().join("doc").to_string_lossy().to_string();
@@ -4207,8 +4206,47 @@ fn web_save_marks_the_document_saved_only_after_the_download_starts() {
     assert!(app.session.active().unwrap().is_dirty(), "a failed download leaves the document unsaved");
 
     fails.set(false);
-    app.run("app.save", json!({})).unwrap();
-    assert!(!app.session.active().unwrap().is_dirty());
+    app.run("app.save", json!({})).unwrap(); // Browser accepts the handoff, but no file is written.
+    assert!(app.has_unsaved_work(), "Cancel in the browser must still leave the page's close warning armed");
+
+    use crate::BrowserSaveOutcome::{Cancelled, File};
+    let picked = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let requests = picked.clone();
+    app.services.browser_save = Some(Box::new(move |_, save_as, name, _, finish| {
+        *requests.borrow_mut() = Some((save_as, name, finish));
+    }));
+    let closed = std::rc::Rc::new(std::cell::Cell::new(false));
+    let mark_close = closed.clone();
+    crate::menus::save_then(&mut app, move |_| {
+        mark_close.set(true);
+        Ok(Value::Null)
+    }).unwrap();
+    let (_, _, finish) = picked.borrow_mut().take().unwrap();
+    finish(Cancelled);
+    crate::menus::finish_browser_saves(&mut app);
+    assert!(!closed.get() && app.has_unsaved_work());
+
+    app.run("app.saveDialog", json!({})).unwrap();
+    let (save_as, _, finish) = picked.borrow_mut().take().unwrap();
+    assert!(save_as);
+    app.run("frame.create", json!({"rect": [48, 56, 280, 180]})).unwrap();
+    let name = "Page layout (1).designcraft";
+    finish(File { name: name.into(), suggested_name: None, displaced: None });
+    crate::menus::finish_browser_saves(&mut app);
+    assert!(app.has_unsaved_work(), "the newer frame was not written");
+    let mark_close = closed.clone();
+    crate::menus::save_then(&mut app, move |_| {
+        mark_close.set(true);
+        Ok(Value::Null)
+    }).unwrap();
+    let (save_as, requested, finish) = picked.borrow_mut().take().unwrap();
+    assert!(!save_as);
+    assert_eq!(requested, name);
+    assert!(!closed.get(), "the close continuation waits for the write");
+    finish(File { name: name.into(), suggested_name: None, displaced: None });
+    crate::menus::finish_browser_saves(&mut app);
+    assert!(closed.get());
+    assert!(!app.has_unsaved_work());
 }
 
 /// The names of the start screen's buttons (its cards among them), as its AccessKit tree names them.

@@ -630,6 +630,7 @@ impl DroppedPlainFile {
 fn services(inbox: Inbox, ctx: egui::Context) -> Services {
     let open_inbox = inbox.clone();
     let copy_ctx = ctx.clone();
+    let save_ctx = ctx.clone();
     let (folder_inbox, folder_ctx) = (inbox.clone(), ctx.clone());
     Services {
         pick_folder: Some(Box::new(move |request: ImportRequest| {
@@ -688,7 +689,37 @@ fn services(inbox: Inbox, ctx: egui::Context) -> Services {
             });
         })),
         write: Some(Box::new(|name: &str, bytes: &[u8]| download(name, bytes))),
-        download: Some(Box::new(|name: &str, bytes: &[u8]| download(name, bytes))),
+        download: Some(Box::new(download)),
+        browser_save: Some(Box::new(move |document, save_as, name, bytes, done| {
+            use crate::browser_write_queue::{self, Destination, DownloadBaseline, Error, Intent, Outcome, Request, SaveMode};
+            use designcraft_ui_egui::BrowserSaveOutcome;
+            let mode = if save_as { SaveMode::SaveAs } else { SaveMode::Save };
+            let ctx = save_ctx.clone();
+            browser_write_queue::submit(
+                Request {
+                    ticket: (),
+                    intent: Intent::Save { document, mode, download_baseline: DownloadBaseline::KeepLastFile },
+                    destination: Destination::Pick,
+                    name,
+                    kind: "Aha Folio".into(),
+                    bytes,
+                },
+                download,
+                move |(), outcome| {
+                    done(match outcome {
+                        Outcome::File { name, suggested_name, displaced } => BrowserSaveOutcome::File { name, suggested_name, displaced },
+                        Outcome::Cancelled => BrowserSaveOutcome::Cancelled,
+                        Outcome::Downloaded(_) => BrowserSaveOutcome::Downloaded,
+                        Outcome::Failed(error) => BrowserSaveOutcome::Failed(match error {
+                            Error::IdentityUnknown => "The browser could not verify which file was chosen.".into(),
+                            Error::FileChanged => "The document's file changed. Please save again.".into(),
+                            Error::Browser(error) => error,
+                        }),
+                    });
+                    ctx.request_repaint();
+                },
+            );
+        })),
         inbox: Some(inbox),
         // The browser's clipboard takes copied text.
         clipboard_write: Some(Box::new(move |formats: designcraft_engine::cmd::ClipboardFormats, _| {

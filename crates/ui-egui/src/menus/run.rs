@@ -1,5 +1,5 @@
 use super::export::{
-    download_document, export_book_pdf, export_bytes, export_epub, export_idml, export_images, export_pdf, export_pdf_named, export_png,
+    export_book_pdf, export_bytes, export_epub, export_idml, export_images, export_pdf, export_pdf_named, export_png, save_document_web,
     separations_view,
 };
 use super::invoke::guide_spread;
@@ -322,12 +322,12 @@ pub(crate) fn save_when_checked(app: &mut DesignApp, save: impl FnOnce(&mut Desi
     Ok(json!({"waiting": true}))
 }
 
-/// Save the active document (a download in a browser; Save As for one never saved), then run
+/// Save the active document (a browser picker or an unconfirmed download on the web), then run
 /// `after` once it is written. A save dialog answers on a later frame; Cancel runs nothing.
 #[track_caller]
 pub(crate) fn save_then(app: &mut DesignApp, after: impl FnOnce(&mut DesignApp) -> Result<Value, String> + 'static) -> Result<Value, String> {
     if app.services.download.is_some() {
-        return download_document(app, Box::new(after));
+        return save_document_web(app, false, Box::new(after));
     }
     if app.session.active().is_some_and(|d| d.path.is_some()) {
         return save_to_own_file(app, Box::new(after));
@@ -489,7 +489,9 @@ fn run_ui_part1(app: &mut DesignApp, id: &str, p: &Value) -> Option<Result<Value
             ));
             Ok(Value::Null)
         }
-        "app.save" | "app.saveDialog" if app.services.download.is_some() => download_document(app, Box::new(|_| Ok(Value::Null))),
+        "app.save" | "app.saveDialog" if app.services.download.is_some() => {
+            save_document_web(app, id == "app.saveDialog", Box::new(|_| Ok(Value::Null)))
+        }
         "app.save" => {
             if app.session.active().is_some_and(|d| d.path.is_some()) {
                 return Some(save_to_own_file(app, Box::new(|_| Ok(Value::Null))));

@@ -107,7 +107,7 @@ pub use app::opens_as_document;
 pub use clock::now_ms;
 pub use key_names::{drop_key_name_text, is_key_name};
 pub use services::{
-    CLIPBOARD_WAIT, ClipboardFn, ClipboardImage, ClipboardImageFn, ClipboardObjectsFn, ClipboardOwnFn, ClipboardSvgFn, ClipboardWriteFn, DownloadFn,
+    BrowserSaveFn, BrowserSaveOutcome, CLIPBOARD_WAIT, ClipboardFn, ClipboardImage, ClipboardImageFn, ClipboardObjectsFn, ClipboardOwnFn, ClipboardSvgFn, ClipboardWriteFn, DownloadFn,
     Inbox, OpenAsyncFn, PointerFn, ReadFn, ScreenCaptureFn, Services, WindowFrameFn, WriteFn,
 };
 pub use state::{
@@ -450,6 +450,7 @@ pub struct DesignApp {
     /// A save asked for while the open-time checks of the document's linked files run: it runs
     /// once they are done, so the first save already writes the links they confirm.
     pub(crate) waiting_save: Option<WaitingSave>,
+    pub(crate) web_saves: Vec<menus::BrowserSave>,
     /// Document files being read on worker threads, in the order they were asked for.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) opening: Vec<app::opening::Opening>,

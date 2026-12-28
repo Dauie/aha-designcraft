@@ -1164,6 +1164,9 @@ impl Session {
     pub fn documents(&self) -> &[DocState] {
         &self.docs
     }
+    pub fn document_mut(&mut self, uid: u64) -> Option<&mut DocState> {
+        self.docs.iter_mut().find(|st| st.uid == uid)
+    }
     pub fn active_index(&self) -> Option<usize> {
         self.active
     }

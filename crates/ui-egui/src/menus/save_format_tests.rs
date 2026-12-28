@@ -243,7 +243,7 @@ fn a_download_that_would_lose_notes_asks_first() {
     let [(name, bytes)] = got.as_slice() else { panic!("one download: {:?}", got.len()) };
     assert!(name.ends_with("Notes.designcraft"), "{name}");
     assert!(!designcraft_idml::is_idml(bytes));
-    assert!(!app.session.active().unwrap().is_dirty());
+    assert!(app.session.active().unwrap().is_dirty(), "a fallback download does not confirm the document was written");
 }
 
 /// Don't ask again (with Save Anyway) stops the question for that document, for this session

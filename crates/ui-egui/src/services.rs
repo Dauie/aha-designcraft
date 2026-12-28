@@ -13,6 +13,15 @@ pub type PickFolderFn = Box<dyn FnMut(ImportRequest)>;
 /// Starts a browser download; an error means no file was handed to the user.
 pub type DownloadFn = Box<dyn FnMut(&str, &[u8]) -> Result<(), String>>;
 
+pub enum BrowserSaveOutcome {
+    File { name: String, suggested_name: Option<String>, displaced: Option<u64> },
+    Downloaded,
+    Cancelled,
+    Failed(String),
+}
+
+pub type BrowserSaveFn = Box<dyn FnMut(u64, bool, String, Vec<u8>, Box<dyn FnOnce(BrowserSaveOutcome)>)>;
+
 pub type ClipboardFn = Box<dyn FnMut() -> Option<String>>;
 
 /// Open a file in its default application, or with `reveal`, show it in the file manager.
@@ -99,10 +108,10 @@ pub struct Services {
     /// In a browser, which can't look beside a file it opens; the desktop app reads the folder
     /// beside the file itself.
     pub pick_folder: Option<PickFolderFn>,
-    /// Hand bytes to the user as a named file (browser download). When set, Save uses it
-    /// instead of writing to a path, and a file saved under a name goes to the downloads with no
-    /// save dialog.
+    /// Hand bytes to the user as a named, unconfirmed browser download.
     pub download: Option<DownloadFn>,
+    /// Save a document via the browser's picker, falling back to an unconfirmed download.
+    pub browser_save: Option<BrowserSaveFn>,
     /// Files delivered asynchronously, drained every frame with their captured request context.
     pub inbox: Option<Inbox>,
     /// The system clipboard's text, for Paste chosen from a menu (egui only delivers it with the

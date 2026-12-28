@@ -1,5 +1,9 @@
+use std::{cell::Cell, path::Path, rc::Rc, sync::Arc};
+
+use designcraft_engine::SaveFormat;
+
 use super::{DesignApp, Value, json};
-use crate::app::file_dialogs::{Bound, with_path};
+use crate::{BrowserSaveOutcome, app::file_dialogs::{Bound, with_path}};
 
 /// Both the native Save continuation and explicit control paths use this same result handler.
 pub(super) fn export_book_pdf(app: &mut DesignApp, p: &Value) -> Result<Value, String> {
@@ -18,38 +22,124 @@ pub(super) fn export_book_pdf(app: &mut DesignApp, p: &Value) -> Result<Value, S
     result
 }
 
-/// Save in a browser: download the document in the Save documents as format, asking first when
-/// that is IDML and IDML can't keep all of it; then run `after`.
-pub(super) fn download_document(app: &mut DesignApp, after: super::run::After) -> Result<Value, String> {
+/// A request keeps its snapshot and close continuation until the browser answers.
+pub(crate) struct BrowserSave {
+    uid: u64,
+    epoch: u64,
+    revision: u64,
+    snapshot: Arc<designcraft_doc::Document>,
+    answer: Rc<Cell<Option<BrowserSaveOutcome>>>,
+    after: super::run::After,
+}
+
+/// Ask about IDML loss first. Run a close continuation only after the picker writes the file.
+pub(super) fn save_document_web(app: &mut DesignApp, save_as: bool, after: super::run::After) -> Result<Value, String> {
     use super::run::LossyAnswer;
-    let format = app.session.prefs.save_format;
-    super::run::guard_idml_loss(app, format == designcraft_engine::SaveFormat::Idml, move |app, answer| match answer {
-        LossyAnswer::SaveAnyway => {
-            download_as(app, format)?;
-            after(app)
+    let st = app.session.active().ok_or("no document")?;
+    let uid = st.uid;
+    let format = st
+        .path
+        .as_deref()
+        .filter(|_| !save_as)
+        .and_then(|path| Path::new(path).extension()?.to_str())
+        .and_then(|ext| [SaveFormat::Designcraft, SaveFormat::Idml].into_iter().find(|f| ext.eq_ignore_ascii_case(f.extension())))
+        .unwrap_or(app.session.prefs.save_format);
+    super::run::guard_idml_loss(app, format == SaveFormat::Idml, move |app, answer| {
+        let result = match answer {
+            LossyAnswer::SaveAnyway => save_browser(app, format, save_as, after),
+            LossyAnswer::SaveAsDesigncraft => save_browser(app, SaveFormat::Designcraft, true, after),
+            LossyAnswer::Cancel => {
+                app.browser_save_unconfirmed(uid);
+                Ok(Value::Null)
+            }
+        };
+        if result.is_err() {
+            app.browser_save_unconfirmed(uid);
         }
-        LossyAnswer::SaveAsDesigncraft => {
-            download_as(app, designcraft_engine::SaveFormat::Designcraft)?;
-            after(app)
-        }
-        LossyAnswer::Cancel => after(app),
+        result
     })
 }
 
-/// Download the document as `format`: an IDML package (images embedded), or DesignCraft's own
-/// format.
-fn download_as(app: &mut DesignApp, format: designcraft_engine::SaveFormat) -> Result<Value, String> {
-    let name = app.session.active().map(|d| format!("{}.{}", d.doc.title, format.extension())).ok_or("no document")?;
-    let ser = match format {
-        designcraft_engine::SaveFormat::Idml => app.run("file.exportIdml", json!({}))?,
-        designcraft_engine::SaveFormat::Designcraft => app.run("file.serialize", json!({}))?,
+fn save_browser(app: &mut DesignApp, format: SaveFormat, save_as: bool, after: super::run::After) -> Result<Value, String> {
+    let st = app.session.active().ok_or("no document")?;
+    if app.web_saves.iter().any(|save| save.uid == st.uid) {
+        return Err("A save is already in progress".into());
+    }
+    let extension = format.extension();
+    let kept = st.path.as_deref().filter(|name| {
+        !save_as && Path::new(name).extension().and_then(|ext| ext.to_str()).is_some_and(|ext| ext.eq_ignore_ascii_case(extension))
+    });
+    // The picker compares the retained name verbatim. Only sanitize a new suggestion.
+    let name = kept.map(str::to_owned).unwrap_or_else(|| {
+        let title = st.doc.title.replace(['/', '\\'], "_");
+        format!("{title}.{extension}")
+    });
+    let answer = Rc::default();
+    let save = BrowserSave {
+        uid: st.uid,
+        epoch: st.identity_epoch,
+        revision: st.revision,
+        snapshot: st.preview_stash.as_ref().unwrap_or(&st.doc).clone(),
+        answer: Rc::clone(&answer),
+        after,
     };
+    let command = match format {
+        SaveFormat::Idml => "file.exportIdml",
+        SaveFormat::Designcraft => "file.serialize",
+    };
+    let ser = app.run(command, json!({}))?;
     let bytes = designcraft_engine::cmd::base64_decode(ser["base64"].as_str().unwrap_or_default());
+    if let Some(start) = app.services.browser_save.as_mut() {
+        start(save.uid, save_as, name, bytes, Box::new(move |outcome| answer.set(Some(outcome))));
+        app.web_saves.push(save);
+        return Ok(json!({"pending": "browserSave"}));
+    }
     let download = app.services.download.as_mut().ok_or("no download service")?;
     download(&name, &bytes).map_err(|e| format!("could not download {name}: {e}"))?;
-    // Marks the document saved; on the web the engine doesn't touch a file system. The question
-    // about what IDML loses was asked above.
-    app.run("file.saveAs", json!({"path": name, "allowLoss": true}))
+    app.browser_save_unconfirmed(save.uid);
+    Ok(json!({"downloaded": name}))
+}
+
+pub(crate) fn finish_browser_saves(app: &mut DesignApp) {
+    let mut i = 0;
+    while i < app.web_saves.len() {
+        let Some(outcome) = app.web_saves[i].answer.take() else {
+            i += 1;
+            continue;
+        };
+        let save = app.web_saves.remove(i);
+        match outcome {
+            BrowserSaveOutcome::File { name, suggested_name, displaced } => {
+                if let Some(other) = displaced.and_then(|uid| app.session.document_mut(uid)) {
+                    other.path = None;
+                    // Another document now owns the written file. No file holds this baseline.
+                    other.saved_doc = Arc::new((*other.saved_doc).clone());
+                }
+                if let Some(st) = app.session.document_mut(save.uid).filter(|st| st.identity_epoch == save.epoch) {
+                    // A mismatched extension isn't reusable, but the queue supplies a safe next
+                    // suggestion in the format actually written. Otherwise keep the exact name.
+                    st.path = Some(suggested_name.unwrap_or_else(|| name.clone()));
+                    st.saved_doc = save.snapshot;
+                    st.saved_revision = save.revision;
+                    app.status(crate::i18n::tr(&app.ui.language, "Saved to {path}").replace("{path}", &name));
+                    if let Err(error) = (save.after)(app) {
+                        app.status_error("Save", error);
+                    }
+                } else {
+                    app.browser_save_unconfirmed(save.uid);
+                }
+            }
+            BrowserSaveOutcome::Downloaded => app.browser_save_unconfirmed(save.uid),
+            BrowserSaveOutcome::Cancelled => {
+                app.browser_save_unconfirmed(save.uid);
+                app.status("Save canceled");
+            }
+            BrowserSaveOutcome::Failed(error) => {
+                app.browser_save_unconfirmed(save.uid);
+                app.status_error("Can't Save the File", error);
+            }
+        }
+    }
 }
 
 /// Asks where to save `name`, then runs `export` with `p` and the chosen path.
