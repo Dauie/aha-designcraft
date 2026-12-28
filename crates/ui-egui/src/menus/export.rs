@@ -22,6 +22,12 @@ pub(super) fn export_book_pdf(app: &mut DesignApp, p: &Value) -> Result<Value, S
     result
 }
 
+pub(super) const BROWSER_SAVE_PENDING: &str = "A save is already in progress";
+
+pub(super) fn browser_save_pending(app: &DesignApp, uid: u64) -> bool {
+    app.web_saves.iter().any(|save| save.uid == uid)
+}
+
 /// A request keeps its snapshot and close continuation until the browser answers.
 pub(crate) struct BrowserSave {
     uid: u64,
@@ -62,8 +68,8 @@ pub(super) fn save_document_web(app: &mut DesignApp, save_as: bool, after: super
 
 fn save_browser(app: &mut DesignApp, format: SaveFormat, save_as: bool, after: super::run::After) -> Result<Value, String> {
     let st = app.session.active().ok_or("no document")?;
-    if app.web_saves.iter().any(|save| save.uid == st.uid) {
-        return Err("A save is already in progress".into());
+    if browser_save_pending(app, st.uid) {
+        return Err(BROWSER_SAVE_PENDING.into());
     }
     let extension = format.extension();
     let kept = st.path.as_deref().filter(|name| {

@@ -4249,6 +4249,40 @@ fn web_save_marks_the_document_saved_only_after_the_file_is_written() {
     assert!(!app.has_unsaved_work());
 }
 
+#[test]
+fn a_pending_browser_write_blocks_tab_close_even_after_undo_to_clean() {
+    use crate::BrowserSaveOutcome::File;
+    let answer = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let sink = answer.clone();
+    let services = crate::Services {
+        download: Some(Box::new(|_, _| panic!("use the picker"))),
+        browser_save: Some(Box::new(move |_, _, _, _, finish| { *sink.borrow_mut() = Some(finish); })),
+        ..Default::default()
+    };
+    let mut app = DesignApp::new(designcraft_engine::Session::new(), services);
+    app.run("file.new", json!({"title": "Layout"})).unwrap();
+    app.run("frame.create", json!({"rect": [20, 20, 100, 100]})).unwrap();
+    let complete = || {
+        let finish = answer.borrow_mut().take().unwrap();
+        finish(File { name: "Layout.designcraft".into(), suggested_name: None, displaced: None });
+    };
+    app.run("app.save", json!({})).unwrap();
+    complete();
+    crate::menus::finish_browser_saves(&mut app);
+    app.run("frame.create", json!({"rect": [25, 25, 95, 95]})).unwrap();
+    app.run("app.save", json!({})).unwrap();
+    app.run("edit.undo", json!({})).unwrap();
+    assert!(!app.session.active().unwrap().is_dirty(), "Undo returned to the old file");
+    let index = app.session.active_index().unwrap();
+    crate::menus::close_document(&mut app, Some(index));
+    assert!(app.ui.dialog.is_none());
+    assert_eq!(app.ui.status, "A save is already in progress");
+    assert!(app.run("file.close", json!({"index": index})).is_err());
+    complete();
+    crate::menus::finish_browser_saves(&mut app);
+    assert!(app.session.active().unwrap().is_dirty(), "the open tab keeps the older revision");
+}
+
 /// The names of the start screen's buttons (its cards among them), as its AccessKit tree names them.
 fn start_screen_buttons(app: &mut crate::DesignApp) -> Vec<String> {
     let ctx = crate::test_window::context();

@@ -8,6 +8,9 @@ use super::{DesignApp, Value, json};
 pub fn close_document(app: &mut DesignApp, index: Option<usize>) {
     let Some(i) = index.or(app.session.active_index()) else { return };
     match app.session.documents().get(i) {
+        Some(d) if super::export::browser_save_pending(app, d.uid) => {
+            app.status(super::export::BROWSER_SAVE_PENDING);
+        }
         Some(d) if d.is_dirty() => {
             app.ui.dialog = Some(crate::dialogs::Dialog::new("closeDocument", json!({"uid": d.uid, "title": d.title(), "discard": false})));
         }
