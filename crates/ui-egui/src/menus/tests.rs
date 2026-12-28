@@ -4209,7 +4209,7 @@ fn web_save_marks_the_document_saved_only_after_the_file_is_written() {
     app.run("app.save", json!({})).unwrap(); // Browser accepts the handoff, but no file is written.
     assert!(app.has_unsaved_work(), "Cancel in the browser must still leave the page's close warning armed");
 
-    use crate::BrowserSaveOutcome::{Cancelled, File};
+    use crate::BrowserSaveOutcome::{Cancelled, Failed, File};
     let picked = std::rc::Rc::new(std::cell::RefCell::new(None));
     let requests = picked.clone();
     app.services.browser_save = Some(Box::new(move |_, save_as, name, _, finish| {
@@ -4225,6 +4225,18 @@ fn web_save_marks_the_document_saved_only_after_the_file_is_written() {
     finish(Cancelled);
     crate::menus::finish_browser_saves(&mut app);
     assert!(!closed.get() && app.has_unsaved_work());
+
+    let mark_close = closed.clone();
+    crate::menus::save_then(&mut app, move |_| {
+        mark_close.set(true);
+        Ok(Value::Null)
+    }).unwrap();
+    let (_, _, finish) = picked.borrow_mut().take().unwrap();
+    finish(Failed("stream close failed".into()));
+    crate::menus::finish_browser_saves(&mut app);
+    assert!(!closed.get(), "a failed write doesn't run the close continuation");
+    assert!(app.session.active().unwrap().is_dirty() && app.has_unsaved_work());
+    assert!(app.ui.status.contains("stream close failed"));
 
     app.run("app.saveDialog", json!({})).unwrap();
     let (save_as, _, finish) = picked.borrow_mut().take().unwrap();
@@ -4273,6 +4285,7 @@ fn a_pending_browser_write_blocks_tab_close_even_after_undo_to_clean() {
     app.run("app.save", json!({})).unwrap();
     app.run("edit.undo", json!({})).unwrap();
     assert!(!app.session.active().unwrap().is_dirty(), "Undo returned to the old file");
+    assert!(app.has_unsaved_work(), "the outstanding write alone must arm the browser's leave warning");
     let index = app.session.active_index().unwrap();
     crate::menus::close_document(&mut app, Some(index));
     assert!(app.ui.dialog.is_none());
@@ -4281,6 +4294,39 @@ fn a_pending_browser_write_blocks_tab_close_even_after_undo_to_clean() {
     complete();
     crate::menus::finish_browser_saves(&mut app);
     assert!(app.session.active().unwrap().is_dirty(), "the open tab keeps the older revision");
+}
+
+#[test]
+fn new_and_open_do_not_start_while_a_browser_write_is_pending() {
+    use crate::BrowserSaveOutcome::File;
+    let answer = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let sink = answer.clone();
+    let opened = std::rc::Rc::new(std::cell::Cell::new(false));
+    let picked = opened.clone();
+    let services = crate::Services {
+        download: Some(Box::new(|_, _| panic!("use the picker"))),
+        browser_save: Some(Box::new(move |_, _, _, _, finish| { *sink.borrow_mut() = Some(finish); })),
+        open_async: Some(Box::new(move |_| picked.set(true))),
+        ..Default::default()
+    };
+    let mut app = DesignApp::new(designcraft_engine::Session::new(), services);
+    app.run("file.new", json!({"title": "Layout"})).unwrap();
+    app.run("frame.create", json!({"rect": [20, 20, 100, 100]})).unwrap();
+    app.run("app.save", json!({})).unwrap();
+
+    let new = app.run("app.newDocumentDialog", json!({}));
+    let open = app.run("app.openDialog", json!({}));
+    assert!(new.is_err() && app.ui.dialog.is_none(), "New must not begin while the write is pending");
+    assert!(open.is_err() && !opened.get(), "Open must not call the picker while the write is pending");
+
+    let finish = answer.borrow_mut().take().unwrap();
+    finish(File { name: "Layout.designcraft".into(), suggested_name: None, displaced: None });
+    crate::menus::finish_browser_saves(&mut app);
+    assert!(!app.has_unsaved_work());
+    app.run("app.openDialog", json!({})).unwrap();
+    assert!(opened.get(), "Open can call the picker after the write");
+    app.run("app.newDocumentDialog", json!({})).unwrap();
+    assert!(app.ui.dialog.is_some(), "New can show its dialog after the write");
 }
 
 /// The names of the start screen's buttons (its cards among them), as its AccessKit tree names them.
