@@ -29,6 +29,8 @@ use serde_json::{Value, json};
 
 /// Alert: one OK; import warnings list a Show button beside each line that names a frame.
 pub(crate) const ALERT: Form = Form::new(alert).width(440.0).fixed_size();
+pub(crate) const BROWSER_SAVE: Form = Form::new(browser_save).width(380.0).fixed_size();
+pub(crate) const BROWSER_OPEN: Form = Form::new(browser_save).width(380.0).extra(&[("Open Without Saving", "discard")]).fixed_size();
 /// Unsaved Changes: Save, Cancel and Don't Save, which accepts with `discard` set.
 pub(crate) const CLOSE_DOCUMENT: Form = Form::new(close_document).width(380.0).extra(&[("Don't Save", "discard")]).fixed_size();
 /// Delete Pages: the warning for pages that hold objects.
@@ -166,6 +168,11 @@ fn alert(app: &mut DesignApp, ui: &mut Ui, d: &mut Dialog) -> Option<bool> {
         let _ = app.run("view.fitSelection", json!({}));
     }
     Some(false)
+}
+
+fn browser_save(app: &mut DesignApp, ui: &mut Ui, d: &mut Dialog) -> Option<bool> {
+    Text::new(tr(app, &d.s("message"))).show(ui);
+    None
 }
 
 fn close_document(app: &mut DesignApp, ui: &mut Ui, d: &mut Dialog) -> Option<bool> {

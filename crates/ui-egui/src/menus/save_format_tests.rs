@@ -154,7 +154,7 @@ fn close_save_as_idml_asks_about_buttons_and_form_fields_before_starting_the_wri
         let sink = answer.clone();
         let services = crate::Services {
             download: Some(Box::new(|_, _| panic!("use the picker"))),
-            browser_save: Some(Box::new(move |_, _, name, bytes, finish| {
+            browser_save: Some(crate::services::mock_browser_save(move |_, _, name, bytes, finish| {
                 assert!(name.ends_with(".idml") && designcraft_idml::is_idml(&bytes));
                 *sink.borrow_mut() = Some(finish);
             })),

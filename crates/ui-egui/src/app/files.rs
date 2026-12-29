@@ -11,6 +11,9 @@ impl DesignApp {
     /// later frame ([`Self::open_picked`]); in a browser the file arrives through the inbox.
     #[track_caller]
     pub fn pick_and_open(&mut self, purpose: &str) -> Result<Value, String> {
+        if purpose == "open" && self.services.browser_open.is_some() {
+            return crate::web_open::pick(self);
+        }
         if self.services.open_async.is_some() {
             // With the selection asked from: a place replaces its graphic when the file arrives.
             let request = self.import_request(purpose);

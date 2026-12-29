@@ -1,6 +1,5 @@
 use super::export::{
-    download_save_copy, export_book_pdf, export_bytes, export_epub, export_idml, export_images, export_pdf, export_pdf_named, export_png,
-    save_document_web, separations_view, web_export, web_save_name,
+    export_book_pdf, export_bytes, export_epub, export_idml, export_images, export_pdf, export_pdf_named, export_png, separations_view, web_export,
 };
 use super::invoke::guide_spread;
 use super::state::{is_window_control, menu_enabled, window_control_available};
@@ -9,6 +8,7 @@ use super::tree::recent_label;
 use super::{DesignApp, ScreenMode, Value, json};
 use crate::app::file_dialogs::{Bound, with_path};
 use crate::dialogs::preferences::Source;
+use crate::web_save::{BROWSER_SAVE_PENDING, save_document_web, web_save_name};
 use serde_json::Map;
 
 /// A path the save dialog returned, with `ext` (the Save documents as format) added unless the name
@@ -169,8 +169,18 @@ pub(super) fn guard_idml_loss(
     then: impl FnOnce(&mut DesignApp, LossyAnswer) -> Result<Value, String> + 'static,
 ) -> Result<Value, String> {
     let uid = app.session.active().map(|d| d.uid);
+    guard_idml_loss_for(app, uid, idml, then)
+}
+
+pub(crate) fn guard_idml_loss_for(
+    app: &mut DesignApp,
+    uid: Option<u64>,
+    idml: bool,
+    then: impl FnOnce(&mut DesignApp, LossyAnswer) -> Result<Value, String> + 'static,
+) -> Result<Value, String> {
     if idml && !uid.is_some_and(|uid| app.idml_loss_accepted.contains(&uid)) {
-        let mut lost = app.run("file.idmlLosses", json!({}))?;
+        let index = app.session.documents().iter().position(|document| Some(document.uid) == uid).ok_or("The document to save is closed")?;
+        let mut lost = app.session.in_document(index, |session| session.execute("file.idmlLosses", &json!({}))).map_err(|e| e.to_string())?;
         let count = |k: &str| lost.get(k).and_then(Value::as_u64).unwrap_or(0);
         let flag = |k: &str| lost.get(k).and_then(Value::as_bool).unwrap_or(false);
         if ["editorialNotes", "endnotes", "hyphenationExceptions", "brokenCellLinks", "outputSettings", "inkSettings", "removedWords"]
@@ -287,10 +297,11 @@ fn save_to_own_file(app: &mut DesignApp, after: After) -> Result<Value, String> 
 
 /// Save a Copy to `path`, asking first when that is an IDML save that would lose content.
 fn save_copy_checked(app: &mut DesignApp, path: String) -> Result<Value, String> {
-    let web = app.services.download.is_some();
-    let path = if web { web_save_name(&path, app.session.prefs.save_format.extension())? } else { path };
+    if app.services.is_web() {
+        let name = web_save_name(&path, app.session.prefs.save_format.extension())?;
+        return crate::web_save::save_copy(app, name);
+    }
     guard_idml_loss(app, is_idml_path(&path), move |app, answer| match answer {
-        LossyAnswer::SaveAnyway if web => download_save_copy(app, &path),
         LossyAnswer::SaveAnyway => {
             save_when_checked(app, move |app| run_native_save(app, "file.saveACopy", json!({"path": path, "allowLoss": true})))
         }
@@ -445,10 +456,10 @@ fn run_ui_part1(app: &mut DesignApp, id: &str, p: &Value) -> Option<Result<Value
         // Don't start a new document or file picker in the middle of a browser save. Report the
         // wait instead of replaying Open later, when browser user activation may be gone.
         "app.newDocumentDialog" | "app.openDialog" | "app.openRecent" | "app.openPackageFolder" | "app.packageDialog" | "file.package"
-            if !app.web_saves.is_empty() =>
+            if app.web_saves.pending() =>
         {
-            app.status(super::export::BROWSER_SAVE_PENDING);
-            Err(super::export::BROWSER_SAVE_PENDING.into())
+            app.status(BROWSER_SAVE_PENDING);
+            Err(BROWSER_SAVE_PENDING.into())
         }
         "app.newDocumentDialog" => {
             app.ui.dialog = Some(crate::new_document::opening_dialog(app));
@@ -513,16 +524,9 @@ fn run_ui_part1(app: &mut DesignApp, id: &str, p: &Value) -> Option<Result<Value
             ));
             Ok(Value::Null)
         }
-        "file.close"
-            if p.get("index")
-                .and_then(Value::as_u64)
-                .map(|i| i as usize)
-                .or(app.session.active_index())
-                .and_then(|i| app.session.documents().get(i))
-                .is_some_and(|d| super::export::browser_save_pending(app, d.uid)) =>
-        {
-            app.status(super::export::BROWSER_SAVE_PENDING);
-            Err(super::export::BROWSER_SAVE_PENDING.into())
+        "file.close" if app.web_saves.pending() => {
+            let index = p.get("index").and_then(Value::as_u64).and_then(|i| usize::try_from(i).ok()).or(app.session.active_index());
+            if crate::web_save::defer_close(app, index) { Ok(json!({"waitingForSave": true})) } else { Ok(Value::Null) }
         }
         "app.save" | "app.saveDialog" | "file.save" | "file.saveAs" if app.services.download.is_some() => {
             let name = match p.get("path") {

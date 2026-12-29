@@ -73,6 +73,12 @@ designcraft-engine = { workspace = true, features = ["testing"] }
 serde_json = { workspace = true }
 toml = "1"
 
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = "0.3"
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = ["Navigator", "Window"] }
+
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # Platform services the browser build has its own paths for, or goes without: updates, and file and message dialogs that
 # never block the frame.

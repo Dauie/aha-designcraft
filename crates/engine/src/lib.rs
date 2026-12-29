@@ -1262,7 +1262,7 @@ impl Session {
     /// [`Session::set_active`]'s changes to the session (the IME composition, the place cursor,
     /// the data preview, the find scope, the tool and colour state) are made. A find scope that
     /// `f`'s edits leave behind the document's revision is dropped as usual afterwards.
-    pub(crate) fn in_document<T>(&mut self, i: usize, f: impl FnOnce(&mut Session) -> T) -> T {
+    pub fn in_document<T>(&mut self, i: usize, f: impl FnOnce(&mut Session) -> T) -> T {
         let active = self.active.replace(i);
         let find = self.find_context.clone();
         let out = f(self);

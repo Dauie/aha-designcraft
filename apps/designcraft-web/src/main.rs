@@ -32,8 +32,6 @@
 mod aha_handoff;
 #[cfg(any(target_arch = "wasm32", test))]
 mod browser_policy;
-#[cfg(any(target_arch = "wasm32", test))]
-mod browser_write_queue;
 
 #[cfg(target_arch = "wasm32")]
 mod web;

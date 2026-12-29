@@ -665,7 +665,7 @@ mod tests {
         let answer = std::rc::Rc::new(std::cell::RefCell::new(None));
         let sink = answer.clone();
         app.services.download = Some(Box::new(|_, _| panic!("use the picker")));
-        app.services.browser_save = Some(Box::new(move |_, save_as, _, bytes, finish| {
+        app.services.browser_save = Some(crate::services::mock_browser_save(move |_, save_as, _, bytes, finish| {
             assert!(!save_as && !bytes.is_empty());
             *sink.borrow_mut() = Some(finish);
         }));
@@ -691,7 +691,7 @@ mod tests {
         let answer = std::rc::Rc::new(std::cell::RefCell::new(None));
         let sink = answer.clone();
         app.services.download = Some(Box::new(|_, _| panic!("use the picker")));
-        app.services.browser_save = Some(Box::new(move |_, _, _, _, finish| *sink.borrow_mut() = Some(finish)));
+        app.services.browser_save = Some(crate::services::mock_browser_save(move |_, _, _, _, finish| *sink.borrow_mut() = Some(finish)));
         frame(&mut app, Default::default(), vec![]);
         frame(&mut app, Default::default(), vec![]);
         assert!(app.session.active().unwrap().is_dirty());

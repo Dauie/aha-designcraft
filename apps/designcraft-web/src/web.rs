@@ -4,7 +4,10 @@ use super::browser_policy::{deliver_dropped_folder, has_package_extension, has_q
 use super::prefs_store;
 use crate::graphics::{GraphicsState, RecoveryDocument, recovery_documents};
 use designcraft_engine::Session;
-use designcraft_ui_egui::{DesignApp, ImportRequest, ImportedFile, Inbox, PrefsSync, Services, next_import_batch};
+use designcraft_ui_egui::{
+    BROWSER_DOCUMENT_MAX_BYTES, BrowserOpenSelection, BrowserOpened, DesignApp, ImportRequest, ImportedFile, Inbox, PrefsSync, Services,
+    browser_write_queue, next_import_batch,
+};
 use wasm_bindgen::JsCast as _;
 
 /// What Open… offers: the documents, and a zipped package (a document with its Document Fonts).
@@ -633,6 +636,7 @@ fn services(inbox: Inbox, ctx: egui::Context) -> Services {
     let save_ctx = ctx.clone();
     let (folder_inbox, folder_ctx) = (inbox.clone(), ctx.clone());
     Services {
+        browser_open: Some(Box::new(pick_document)),
         pick_folder: Some(Box::new(move |request: ImportRequest| {
             let (inbox, ctx) = (folder_inbox.clone(), folder_ctx.clone());
             wasm_bindgen_futures::spawn_local(async move {
@@ -690,35 +694,45 @@ fn services(inbox: Inbox, ctx: egui::Context) -> Services {
         })),
         write: Some(Box::new(|name: &str, bytes: &[u8]| download(name, bytes))),
         download: Some(Box::new(download)),
-        browser_save: Some(Box::new(move |document, save_as, name, bytes, done| {
-            use crate::browser_write_queue::{self, Destination, DownloadBaseline, Error, Intent, Outcome, Request, SaveMode};
-            use designcraft_ui_egui::BrowserSaveOutcome;
+        browser_save: Some(Box::new(move |document, save_as, name: &str, deferred| {
+            use designcraft_ui_egui::{
+                BrowserSaveOutcome,
+                browser_write_queue::{self, Destination, DownloadBaseline, Intent, Outcome, Request, SaveMode},
+            };
             let mode = if save_as { SaveMode::SaveAs } else { SaveMode::Save };
+            let intent = Intent::Save { document, mode, download_baseline: DownloadBaseline::KeepLastFile };
+            let prepared = browser_write_queue::prepare_write(intent, name);
+            let rules = designcraft_ui_egui::browser_document_rules(name);
+            let name = name.to_owned();
             let ctx = save_ctx.clone();
-            browser_write_queue::submit(
-                Request {
-                    ticket: (),
-                    intent: Intent::Save { document, mode, download_baseline: DownloadBaseline::KeepLastFile },
-                    destination: Destination::Pick,
-                    name,
-                    kind: "Aha Folio".into(),
-                    bytes,
-                },
-                download,
-                move |(), outcome| {
-                    done(match outcome {
-                        Outcome::File { name, suggested_name, displaced } => BrowserSaveOutcome::File { name, suggested_name, displaced },
-                        Outcome::Cancelled => BrowserSaveOutcome::Cancelled,
-                        Outcome::Downloaded(_) => BrowserSaveOutcome::Downloaded,
-                        Outcome::Failed(error) => BrowserSaveOutcome::Failed(match error {
-                            Error::IdentityUnknown => "The browser could not verify which file was chosen.".into(),
-                            Error::FileChanged => "The document's file changed. Please save again.".into(),
-                            Error::Browser(error) => error,
-                        }),
-                    });
-                    ctx.request_repaint();
-                },
-            );
+            Box::new(move |bytes, done| {
+                browser_write_queue::submit(
+                    Request {
+                        ticket: (),
+                        intent,
+                        destination: Destination::Pick,
+                        name,
+                        kind: "Aha Folio".into(),
+                        bytes,
+                        rules: Some(rules),
+                        prepared,
+                        deferred,
+                    },
+                    download,
+                    move |(), outcome| {
+                        done(match outcome {
+                            Outcome::File { name, suggested_name, displaced } => BrowserSaveOutcome::File { name, suggested_name, displaced },
+                            Outcome::Cancelled => BrowserSaveOutcome::Cancelled,
+                            Outcome::Downloaded(name) => BrowserSaveOutcome::Downloaded(name),
+                            Outcome::PickerCancelled => BrowserSaveOutcome::PickerCancelled,
+                            Outcome::PickerUnwritten { affected } => BrowserSaveOutcome::PickerUnwritten { affected },
+                            Outcome::NeedsGesture => BrowserSaveOutcome::NeedsGesture,
+                            Outcome::Failed(error) => BrowserSaveOutcome::Failed(error.to_string()),
+                        });
+                        ctx.request_repaint();
+                    },
+                )
+            })
         })),
         inbox: Some(inbox),
         // The browser's clipboard takes copied text.
@@ -730,6 +744,56 @@ fn services(inbox: Inbox, ctx: egui::Context) -> Services {
         })),
         ..Default::default()
     }
+}
+
+fn pick_document(done: Box<dyn FnOnce(Result<Option<BrowserOpenSelection>, String>)>) -> Result<(), String> {
+    let picker = browser_write_queue::pick_open("Aha Folio, IDML or InDesign", DOC_EXTS)?;
+    wasm_bindgen_futures::spawn_local(async move {
+        if let Some(picker) = picker {
+            done(picker.await.map_err(|e| e.to_string()).map(|picked| {
+                picked.map(|file| BrowserOpenSelection {
+                    name: file.name().to_owned(),
+                    read: Box::new(move |done| {
+                        wasm_bindgen_futures::spawn_local(async move {
+                            done(browser_write_queue::read_open(file, Some(BROWSER_DOCUMENT_MAX_BYTES)).await.map_err(|e| e.to_string()).map(
+                                |mut opened| {
+                                    let bytes = std::mem::take(&mut opened.bytes);
+                                    BrowserOpened {
+                                        bytes,
+                                        remember: Some(Box::new(move |previous, uid| {
+                                            browser_write_queue::remember_open(previous.unwrap_or(uid), uid, opened);
+                                        })),
+                                    }
+                                },
+                            ));
+                        })
+                    }),
+                })
+            }));
+            return;
+        }
+        // The older input picker gives a File, not a reusable handle. Read it on the same UI
+        // continuation, never establish a write target from that File.
+        let selected = rfd::AsyncFileDialog::new().add_filter("Aha Folio, IDML or InDesign", DOC_EXTS).pick_file().await;
+        done(Ok(selected.map(|file| BrowserOpenSelection {
+            name: file.file_name(),
+            read: Box::new(move |done| {
+                wasm_bindgen_futures::spawn_local(async move {
+                    let file = file.inner();
+                    let result = if file.size() > f64::from(u32::MAX) {
+                        Err(format!("File is too large: browser file reads are limited to {BROWSER_DOCUMENT_MAX_BYTES} bytes"))
+                    } else {
+                        wasm_bindgen_futures::JsFuture::from(file.array_buffer())
+                            .await
+                            .map(|buffer| BrowserOpened { bytes: js_sys::Uint8Array::new(&buffer).to_vec(), remember: None })
+                            .map_err(|e| e.as_string().unwrap_or_else(|| format!("{e:?}")))
+                    };
+                    done(result);
+                })
+            }),
+        })));
+    });
+    Ok(())
 }
 
 /// The most files a chosen folder hands over for relinking, and the most bytes in all.

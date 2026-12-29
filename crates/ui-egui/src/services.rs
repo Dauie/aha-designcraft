@@ -15,12 +15,30 @@ pub type DownloadFn = Box<dyn FnMut(&str, &[u8]) -> Result<(), String>>;
 
 pub enum BrowserSaveOutcome {
     File { name: String, suggested_name: Option<String>, displaced: Option<u64> },
-    Downloaded,
+    Downloaded(String),
     Cancelled,
+    PickerCancelled,
+    PickerUnwritten { affected: Vec<u64> },
+    NeedsGesture,
     Failed(String),
 }
 
-pub type BrowserSaveFn = Box<dyn FnMut(u64, bool, String, Vec<u8>, Box<dyn FnOnce(BrowserSaveOutcome)>)>;
+pub type BrowserWriteFn = Box<dyn FnOnce(std::rc::Rc<Vec<u8>>, Box<dyn FnOnce(BrowserSaveOutcome)>)>;
+
+/// Request permission before serialization; the returned writer takes the resulting snapshot.
+pub type BrowserSaveFn = Box<dyn FnMut(u64, bool, &str, bool) -> BrowserWriteFn>;
+
+#[cfg(test)]
+pub(crate) fn mock_browser_save(
+    receive: impl FnMut(u64, bool, String, std::rc::Rc<Vec<u8>>, Box<dyn FnOnce(BrowserSaveOutcome)>) + 'static,
+) -> BrowserSaveFn {
+    let receive = std::rc::Rc::new(std::cell::RefCell::new(receive));
+    Box::new(move |uid, save_as, name, _| {
+        let name = name.to_owned();
+        let receive = receive.clone();
+        Box::new(move |bytes, finish| (receive.borrow_mut())(uid, save_as, name, bytes, finish))
+    })
+}
 
 pub type ClipboardFn = Box<dyn FnMut() -> Option<String>>;
 
@@ -112,6 +130,8 @@ pub struct Services {
     pub download: Option<DownloadFn>,
     /// Save a document via the browser's picker, falling back to an unconfirmed download.
     pub browser_save: Option<BrowserSaveFn>,
+    /// Picks a browser document without reading it until Folio's save decision is settled.
+    pub browser_open: Option<crate::BrowserOpenFn>,
     /// Files delivered asynchronously, drained every frame with their captured request context.
     pub inbox: Option<Inbox>,
     /// The system clipboard's text, for Paste chosen from a menu (egui only delivers it with the

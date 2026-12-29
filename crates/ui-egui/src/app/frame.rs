@@ -157,11 +157,10 @@ impl DesignApp {
     /// The end of a settled `run_ui` pass: pacing, recovery and screenshot settlement. Recovery
     /// uses the monotonic clock, so a wall-clock/NTP jump cannot postpone or advance it.
     pub(super) fn ui_frame_end(&mut self, ctx: &egui::Context) {
-        let pending = self.web_saves.len();
         let input_settled = !self.keystrokes.has_waiting_input();
         crate::menus::finish_browser_saves(self, input_settled);
-        if self.web_saves.len() != pending {
-            ctx.request_repaint();
+        if input_settled {
+            crate::web_open::poll(self);
         }
         let now = now_ms() / 1000.0;
         // Crash recovery: unsaved documents are written to the recovery folder every 30 s, on a

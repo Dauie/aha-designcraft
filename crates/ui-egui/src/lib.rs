@@ -98,7 +98,16 @@ mod framework_transform;
 mod framework_transform_tests;
 mod key_dispatch;
 mod key_names;
+// The shared module also has wasm-only internals. Native builds use its request queue.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+#[doc(hidden)]
+pub mod browser_write_queue;
 mod services;
+mod web_open;
+mod web_save;
+pub use web_open::{BrowserOpenFn, BrowserOpenSelection, BrowserOpened};
+#[doc(hidden)]
+pub use web_save::{BROWSER_DOCUMENT_MAX_BYTES, browser_document_rules};
 mod state;
 
 #[cfg(test)]
@@ -107,8 +116,9 @@ pub use app::opens_as_document;
 pub use clock::now_ms;
 pub use key_names::{drop_key_name_text, is_key_name};
 pub use services::{
-    BrowserSaveFn, BrowserSaveOutcome, CLIPBOARD_WAIT, ClipboardFn, ClipboardImage, ClipboardImageFn, ClipboardObjectsFn, ClipboardOwnFn,
-    ClipboardSvgFn, ClipboardWriteFn, DownloadFn, Inbox, OpenAsyncFn, PointerFn, ReadFn, ScreenCaptureFn, Services, WindowFrameFn, WriteFn,
+    BrowserSaveFn, BrowserSaveOutcome, BrowserWriteFn, CLIPBOARD_WAIT, ClipboardFn, ClipboardImage, ClipboardImageFn, ClipboardObjectsFn,
+    ClipboardOwnFn, ClipboardSvgFn, ClipboardWriteFn, DownloadFn, Inbox, OpenAsyncFn, PointerFn, ReadFn, ScreenCaptureFn, Services, WindowFrameFn,
+    WriteFn,
 };
 pub use state::{
     CanvasCache, ControlBarDock, HiddenPanels, ImportRequest, ImportedFile, PdfExportSettings, Perf, PresentationBackground, PropertiesMore,
@@ -450,7 +460,8 @@ pub struct DesignApp {
     /// A save asked for while the open-time checks of the document's linked files run: it runs
     /// once they are done, so the first save already writes the links they confirm.
     pub(crate) waiting_save: Option<WaitingSave>,
-    pub(crate) web_saves: Vec<menus::BrowserSave>,
+    pub(crate) web_saves: web_save::State,
+    pub(crate) web_open: web_open::State,
     /// Document files being read on worker threads, in the order they were asked for.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) opening: Vec<app::opening::Opening>,

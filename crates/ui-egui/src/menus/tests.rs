@@ -4208,11 +4208,12 @@ fn web_save_marks_the_document_saved_only_after_the_file_is_written() {
     fails.set(false);
     app.run("app.save", json!({})).unwrap(); // Browser accepts the handoff, but no file is written.
     assert!(app.has_unsaved_work(), "Cancel in the browser must still leave the page's close warning armed");
+    assert!(app.ui.status.contains("can't check whether it was kept"));
 
     use crate::BrowserSaveOutcome::{Cancelled, Failed, File};
     let picked = std::rc::Rc::new(std::cell::RefCell::new(None));
     let requests = picked.clone();
-    app.services.browser_save = Some(Box::new(move |_, save_as, name, _, finish| {
+    app.services.browser_save = Some(crate::services::mock_browser_save(move |_, save_as, name, _, finish| {
         *requests.borrow_mut() = Some((save_as, name, finish));
     }));
     let closed = std::rc::Rc::new(std::cell::Cell::new(false));
@@ -4265,13 +4266,13 @@ fn web_save_marks_the_document_saved_only_after_the_file_is_written() {
 }
 
 #[test]
-fn a_pending_browser_write_blocks_tab_close_even_after_undo_to_clean() {
+fn a_pending_browser_write_defers_tab_close_even_after_undo_to_clean() {
     use crate::BrowserSaveOutcome::File;
     let answer = std::rc::Rc::new(std::cell::RefCell::new(None));
     let sink = answer.clone();
     let services = crate::Services {
         download: Some(Box::new(|_, _| panic!("use the picker"))),
-        browser_save: Some(Box::new(move |_, _, _, _, finish| {
+        browser_save: Some(crate::services::mock_browser_save(move |_, _, _, _, finish| {
             *sink.borrow_mut() = Some(finish);
         })),
         ..Default::default()
@@ -4295,10 +4296,11 @@ fn a_pending_browser_write_blocks_tab_close_even_after_undo_to_clean() {
     crate::menus::close_document(&mut app, Some(index));
     assert!(app.ui.dialog.is_none());
     assert_eq!(app.ui.status, "A save is already in progress");
-    assert!(app.run("file.close", json!({"index": index})).is_err());
+    assert_eq!(app.run("file.close", json!({"index": index})).unwrap()["waitingForSave"], true);
     complete();
-    crate::menus::finish_browser_saves(&mut app, false);
+    crate::menus::finish_browser_saves(&mut app, true);
     assert!(app.session.active().unwrap().is_dirty(), "the open tab keeps the older revision");
+    assert_eq!(app.ui.dialog.as_ref().unwrap().id, "closeDocument");
 }
 
 #[test]
@@ -4310,7 +4312,7 @@ fn new_and_open_wait_for_a_browser_write_and_package_is_unavailable() {
     let picked = opened.clone();
     let services = crate::Services {
         download: Some(Box::new(|_, _| panic!("use the picker"))),
-        browser_save: Some(Box::new(move |_, _, _, _, finish| {
+        browser_save: Some(crate::services::mock_browser_save(move |_, _, _, _, finish| {
             *sink.borrow_mut() = Some(finish);
         })),
         open_async: Some(Box::new(move |_| picked.set(true))),
@@ -4349,7 +4351,7 @@ fn the_browser_tab_shows_the_actual_written_name_not_the_next_picker_suggestion(
     let sink = answer.clone();
     let services = crate::Services {
         download: Some(Box::new(|_, _| panic!("use the picker"))),
-        browser_save: Some(Box::new(move |_, _, name, _, finish| {
+        browser_save: Some(crate::services::mock_browser_save(move |_, _, name, _, finish| {
             *sink.borrow_mut() = Some((name, finish));
         })),
         ..Default::default()

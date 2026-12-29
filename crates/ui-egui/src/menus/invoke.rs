@@ -7,10 +7,10 @@ use super::{DesignApp, Value, json};
 /// closing also discards its recovery data. Scripts and agents use `file.close`, which never asks.
 pub fn close_document(app: &mut DesignApp, index: Option<usize>) {
     let Some(i) = index.or(app.session.active_index()) else { return };
+    if crate::web_save::defer_close(app, Some(i)) {
+        return;
+    }
     match app.session.documents().get(i) {
-        Some(d) if super::export::browser_save_pending(app, d.uid) => {
-            app.status(super::export::BROWSER_SAVE_PENDING);
-        }
         Some(d) if d.is_dirty() => {
             app.ui.dialog = Some(crate::dialogs::Dialog::new("closeDocument", json!({"uid": d.uid, "title": d.title(), "discard": false})));
         }

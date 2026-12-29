@@ -3764,6 +3764,8 @@ pub(crate) fn dialog_title(app: &DesignApp, d: &Dialog) -> String {
         "newWorkspace" => crate::i18n::tr(&app.ui.language, "New Workspace"),
         "closeDocument" => crate::i18n::tr(&app.ui.language, "Unsaved Changes"),
         "idmlLoss" => crate::i18n::tr(&app.ui.language, "Save as IDML"),
+        "continueBrowserSave" => crate::i18n::tr(&app.ui.language, "Continue saving"),
+        "openBrowserDocument" => crate::i18n::tr(&app.ui.language, "Unsaved Changes"),
         "deletePages" => crate::i18n::tr(&app.ui.language, "Warning"),
         "bookOutsideFolder" => crate::i18n::tr(&app.ui.language, "Chapters Outside the Book's Folder"),
         "pagesPanelOptions" => crate::i18n::tr(&app.ui.language, "Panel Options"),
@@ -3836,7 +3838,8 @@ pub(crate) fn footer_labels(app: &DesignApp, d: &Dialog) -> (String, &'static st
     }
     let ok_label = match d.id.as_str() {
         "colorTheme" => crate::i18n::tr(&app.ui.language, "Add to Swatches").to_string(),
-        "closeDocument" => crate::i18n::tr(&app.ui.language, "  Save  ").to_string(),
+        "closeDocument" | "openBrowserDocument" => crate::i18n::tr(&app.ui.language, "  Save  ").to_string(),
+        "continueBrowserSave" => crate::i18n::tr(&app.ui.language, "Continue").to_string(),
         "updateLink" => crate::i18n::tr(&app.ui.language, "  Update  ").to_string(),
         link_forms::WARNING | link_forms::OUTPUT => crate::i18n::tr(&app.ui.language, link_forms::accept_label(&d.id)).to_string(),
         relink_forms::UNLINK_MISSING => crate::i18n::tr(&app.ui.language, "Unlink").to_string(),
@@ -4276,6 +4279,13 @@ pub fn cancel(app: &mut DesignApp) {
         app.session.reset_find_scope();
     }
     let mut d = app.ui.dialog.take();
+    match d.as_ref().map(|d| d.id.as_str()) {
+        Some("continueBrowserSave") => {
+            let _ = crate::web_save::answer_gesture(app, false);
+        }
+        Some("openBrowserDocument") => crate::web_open::cancel(app),
+        _ => {}
+    }
     if d.as_ref().is_some_and(|d| d.id == find_missing::DIALOG_ID) {
         app.find_missing = None;
     }
@@ -5512,6 +5522,8 @@ fn confirm_part5(app: &mut DesignApp, d: Dialog) -> Result<Value, String> {
             Ok(Value::Null)
         }
         "updateLink" => crate::panels::properties::run_update_links(app, d.fields.get("target").cloned().unwrap_or_else(|| json!({}))),
+        "continueBrowserSave" => crate::web_save::answer_gesture(app, true),
+        "openBrowserDocument" => crate::web_open::answer(app, d.b("discard")),
         "idmlLoss" => {
             let answer = if d.b("asDesigncraft") { crate::menus::LossyAnswer::SaveAsDesigncraft } else { crate::menus::LossyAnswer::SaveAnyway };
             if matches!(answer, crate::menus::LossyAnswer::SaveAnyway)

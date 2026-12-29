@@ -231,7 +231,8 @@ impl DesignApp {
             lossy_save: None,
             idml_loss_accepted: Default::default(),
             waiting_save: None,
-            web_saves: Vec::new(),
+            web_saves: crate::web_save::State::default(),
+            web_open: crate::web_open::State::default(),
             #[cfg(not(target_arch = "wasm32"))]
             opening: Vec::new(),
             cursors: cursors::Images::default(),
