@@ -130,7 +130,7 @@ pub struct Services {
     pub download: Option<DownloadFn>,
     /// Save a document via the browser's picker, falling back to an unconfirmed download.
     pub browser_save: Option<BrowserSaveFn>,
-    /// Picks a browser document without reading it until Folio's save decision is settled.
+    /// Picks a browser document handle for Folio to read into a new tab.
     pub browser_open: Option<crate::BrowserOpenFn>,
     /// Files delivered asynchronously, drained every frame with their captured request context.
     pub inbox: Option<Inbox>,

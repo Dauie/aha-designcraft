@@ -62,6 +62,7 @@ pub(crate) struct State {
     loss_prompt: bool,
     writing: Option<Writing>,
     gesture: Option<Snapshot>,
+    gesture_prompt: bool,
     close: VecDeque<u64>,
     repick: HashSet<u64>,
 }
@@ -155,6 +156,7 @@ fn drive(app: &mut DesignApp) -> Result<Value, String> {
                 }
             }
             LossyAnswer::Cancel => {
+                notice(app, "Save cancelled");
                 repaint(app);
                 return Ok(Value::Null);
             }
@@ -296,6 +298,7 @@ fn cancel_waiting_saves(app: &mut DesignApp, uid: u64) {
 }
 
 pub(crate) fn answer_gesture(app: &mut DesignApp, proceed: bool) -> Result<Value, String> {
+    app.web_saves.gesture_prompt = false;
     let Some(mut snapshot) = app.web_saves.gesture.take() else { return Ok(Value::Null) };
     if !proceed {
         cancel_waiting_saves(app, snapshot.save.uid);
@@ -312,12 +315,30 @@ pub(crate) fn answer_gesture(app: &mut DesignApp, proceed: bool) -> Result<Value
     submit(app, snapshot, writer)
 }
 
+fn cancel_replaced_questions(app: &mut DesignApp) {
+    let dialog = app.ui.dialog.as_ref().map(|d| d.id.as_str());
+    let loss_replaced = app.web_saves.loss_prompt && dialog != Some("idmlLoss");
+    let gesture_replaced = app.web_saves.gesture_prompt && dialog != Some("continueBrowserSave");
+    if loss_replaced {
+        app.web_saves.loss_prompt = false;
+        // Drop the displaced question's continuation, which may also hold a Close request.
+        app.lossy_save = None;
+        notice(app, "Save cancelled");
+        repaint(app);
+    }
+    if gesture_replaced {
+        let _ = answer_gesture(app, false);
+    }
+}
+
 pub(crate) fn finish_browser_saves(app: &mut DesignApp, input_settled: bool) {
+    cancel_replaced_questions(app);
     settle(app, input_settled);
     if app.ui.dialog.is_some() {
         return;
     }
     if app.web_saves.gesture.is_some() {
+        app.web_saves.gesture_prompt = true;
         app.ui.dialog = Some(crate::dialogs::Dialog::new(
             "continueBrowserSave",
             json!({

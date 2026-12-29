@@ -758,12 +758,7 @@ fn pick_document(done: Box<dyn FnOnce(Result<Option<BrowserOpenSelection>, Strin
                             done(browser_write_queue::read_open(file, Some(BROWSER_DOCUMENT_MAX_BYTES)).await.map_err(|e| e.to_string()).map(
                                 |mut opened| {
                                     let bytes = std::mem::take(&mut opened.bytes);
-                                    BrowserOpened {
-                                        bytes,
-                                        remember: Some(Box::new(move |previous, uid| {
-                                            browser_write_queue::remember_open(previous.unwrap_or(uid), uid, opened);
-                                        })),
-                                    }
+                                    BrowserOpened { bytes, remember: Some(Box::new(move |uid| browser_write_queue::remember_open(uid, uid, opened))) }
                                 },
                             ));
                         })

@@ -6,49 +6,171 @@ use serde_json::{Value, json};
 use crate::{BrowserSaveOutcome, DesignApp, Services, control};
 
 #[test]
-fn open_reads_the_picked_handle_only_after_save_and_remembers_the_result() {
+fn browser_open_reads_and_remembers_a_new_tab_without_saving_the_dirty_tab() {
     use crate::{BrowserOpenSelection, BrowserOpened};
-    let (mut app, _) = web_app();
+    let bytes = disk_layout();
+    let (mut app, downloads) = web_app();
     let history = Rc::new(RefCell::new(Vec::new()));
-    let writes = Rc::new(RefCell::new(Vec::new()));
-    let (log, received) = (history.clone(), writes.clone());
-    let file = Rc::new(RefCell::new(Vec::new()));
-    app.services.browser_save = Some(Box::new(move |_, _, _, _| {
-        log.borrow_mut().push("permission");
-        let received = received.clone();
-        Box::new(move |bytes, finish| received.borrow_mut().push((bytes, finish)))
-    }));
-    let (log, disk) = (history.clone(), file.clone());
+    let log = history.clone();
+    app.services.browser_save = Some(Box::new(|_, _, _, _| panic!("Open must not start a save")));
     app.services.browser_open = Some(Box::new(move |picked| {
         log.borrow_mut().push("pick");
-        let (log, disk) = (log.clone(), disk.clone());
+        let (log, bytes) = (log.clone(), bytes.clone());
         picked(Ok(Some(BrowserOpenSelection {
-            name: "Layout.designcraft".into(),
+            name: "From disk.designcraft".into(),
             read: Box::new(move |done| {
                 log.borrow_mut().push("read");
-                done(Ok(BrowserOpened { bytes: disk.borrow().clone(), remember: Some(Box::new(move |_, _| log.borrow_mut().push("remember"))) }));
+                done(Ok(BrowserOpened { bytes, remember: Some(Box::new(move |_| log.borrow_mut().push("remember"))) }));
             }),
         })));
         Ok(())
     }));
-    app.run("file.new", json!({"title":"Layout"})).unwrap();
-    app.run("frame.create", json!({"rect":[24,24,144,90]})).unwrap();
+    app.run("file.new", json!({"title": "Unsaved layout"})).unwrap();
+    app.run("frame.create", json!({"rect": [36, 36, 156, 102]})).unwrap();
+    let original = app.session.active().unwrap();
+    assert!(original.is_dirty());
+    let original_uid = original.uid;
+    let original_doc = original.doc.clone();
+
     app.run("app.openDialog", json!({})).unwrap();
     crate::web_open::poll(&mut app);
-    assert_eq!(*history.borrow(), ["pick"]);
-    assert_eq!(app.ui.dialog.as_ref().unwrap().id, "openBrowserDocument");
-    crate::dialogs::confirm(&mut app).unwrap();
-    assert_eq!(*history.borrow(), ["pick", "permission"]);
-    let (bytes, finish) = writes.borrow_mut().pop().unwrap();
-    *file.borrow_mut() = bytes.as_ref().clone();
-    finish(written("Layout.designcraft"));
-    super::finish_browser_saves(&mut app, true);
-    crate::web_open::poll(&mut app);
-    assert_eq!(*history.borrow(), ["pick", "permission", "read", "remember"]);
+    assert_eq!(*history.borrow(), ["pick", "read", "remember"]);
+    assert!(app.ui.dialog.is_none(), "Open needs no save answer");
+    assert!(downloads.borrow().is_empty());
     assert_eq!(app.session.documents().len(), 2, "Open does not replace a Folio tab");
+    let original = app.session.documents().iter().find(|d| d.uid == original_uid).unwrap();
+    assert!(original.is_dirty() && std::sync::Arc::ptr_eq(&original.doc, &original_doc));
     let opened = app.session.active().unwrap();
+    assert_ne!(opened.uid, original_uid);
+    assert_eq!(opened.path.as_deref(), Some("From disk.designcraft"));
     assert!(opened.doc.spreads.iter().any(|s| !s.items.is_empty()));
     assert!(!opened.is_dirty());
+    assert!(app.has_unsaved_work(), "the original tab still needs the leave warning");
+}
+
+fn disk_layout() -> Vec<u8> {
+    let mut source = designcraft_engine::Session::new();
+    source.execute("file.new", &json!({"title": "From disk"})).unwrap();
+    source.execute("frame.create", &json!({"rect": [24, 24, 144, 90]})).unwrap();
+    designcraft_engine::cmd::to_bytes(&source.active().unwrap().doc).unwrap()
+}
+
+#[test]
+fn same_named_open_does_not_drop_the_other_tabs_protection_from_a_failed_picker() {
+    use crate::{BrowserOpenSelection, BrowserOpened};
+    let (mut app, _) = web_app();
+    let owner = Rc::new(std::cell::Cell::new(None));
+    let written_owner = owner.clone();
+    app.services.browser_save = Some(crate::services::mock_browser_save(move |uid, save_as, name, _, finish| {
+        if save_as {
+            finish(BrowserSaveOutcome::PickerUnwritten { affected: written_owner.take().into_iter().collect() });
+        } else {
+            written_owner.set(Some(uid));
+            finish(written(&name));
+        }
+    }));
+    let remember_owner = owner.clone();
+    let other_file = disk_layout();
+    app.services.browser_open = Some(Box::new(move |picked| {
+        let (bytes, remember_owner) = (other_file.clone(), remember_owner.clone());
+        picked(Ok(Some(BrowserOpenSelection {
+            name: "Layout.designcraft".into(),
+            read: Box::new(move |done| {
+                done(Ok(BrowserOpened { bytes, remember: Some(Box::new(move |uid| remember_owner.set(Some(uid)))) }));
+            }),
+        })));
+        Ok(())
+    }));
+    app.run("file.new", json!({"title": "Layout"})).unwrap();
+    app.run("frame.create", json!({"rect": [36, 36, 156, 102]})).unwrap();
+    app.run("app.save", json!({})).unwrap();
+    super::finish_browser_saves(&mut app, true);
+    let a = app.session.active().unwrap().uid;
+    assert_eq!(owner.get(), Some(a));
+    assert!(!app.has_unsaved_work());
+
+    app.run("app.openDialog", json!({})).unwrap();
+    crate::web_open::poll(&mut app);
+    let b = app.session.active().unwrap().uid;
+    assert_ne!(a, b);
+    assert!(!app.has_unsaved_work());
+    app.run("app.saveDialog", json!({})).unwrap(); // B picks A's file; the stream doesn't close.
+    super::finish_browser_saves(&mut app, true);
+    let a = app.session.document_mut(a).unwrap();
+    assert!(a.is_dirty() && a.path.is_none(), "A still owned the picked file and lost its baseline");
+    assert!(app.session.active().unwrap().is_dirty());
+    assert!(app.has_unsaved_work());
+}
+
+#[test]
+fn replacing_a_save_question_cancels_it_and_unblocks_later_save_and_close_commands() {
+    for needs_gesture in [false, true] {
+        let (mut app, _) = web_app();
+        let writes = Rc::new(RefCell::new(Vec::new()));
+        let received = writes.clone();
+        app.services.browser_save = Some(crate::services::mock_browser_save(move |_, _, name, _, finish| received.borrow_mut().push((name, finish))));
+        app.run("file.new", json!({"title": "Layout"})).unwrap();
+        app.run("frame.create", json!({"rect": [24, 24, 144, 90], "content": "text", "text": "Hello"})).unwrap();
+        if needs_gesture {
+            app.run("app.save", json!({})).unwrap();
+            let (_, finish) = writes.borrow_mut().pop().unwrap();
+            finish(BrowserSaveOutcome::NeedsGesture);
+            super::finish_browser_saves(&mut app, true);
+            assert_eq!(app.ui.dialog.as_ref().unwrap().id, "continueBrowserSave");
+        } else {
+            app.run("note.new", json!({"text": "Do not lose this"})).unwrap();
+            app.run("app.saveDialog", json!({"path": "Layout.idml"})).unwrap();
+            assert_eq!(app.ui.dialog.as_ref().unwrap().id, "idmlLoss");
+        }
+        app.run("app.saveDialog", json!({"path": "Waiting.designcraft"})).unwrap();
+        assert!(writes.borrow().is_empty());
+        assert_eq!(page(&mut app, "command", json!({"command": "app.menus"}))["ok"], true);
+        super::finish_browser_saves(&mut app, false);
+        assert_eq!(app.ui.dialog.as_ref().unwrap().id, "menus");
+        assert!(app.ui.status.contains("Save cancelled"));
+        assert!(app.lossy_save.is_none());
+        assert_eq!(page(&mut app, "ui.dialog.cancel", json!({}))["ok"], true);
+        assert!(app.has_unsaved_work());
+        super::finish_browser_saves(&mut app, true);
+        let (name, finish) = writes.borrow_mut().pop().unwrap();
+        assert_eq!(name, "Waiting.designcraft");
+        finish(written(&name));
+        super::finish_browser_saves(&mut app, true);
+        assert_eq!(page(&mut app, "command", json!({"command": "file.close"}))["ok"], true);
+        assert!(app.session.documents().is_empty());
+    }
+}
+
+#[test]
+fn browser_page_close_asks_on_every_try_after_an_unconfirmed_save() {
+    for receipt in [BrowserSaveOutcome::Downloaded("Layout.designcraft".into()), BrowserSaveOutcome::PickerUnwritten { affected: vec![] }] {
+        let (mut app, _) = web_app();
+        let (mut receipt, original) = (Some(receipt), "Edited layout");
+        app.services.browser_save = Some(crate::services::mock_browser_save(move |_, _, _, _, finish| finish(receipt.take().unwrap())));
+        app.run("file.new", json!({"title": original})).unwrap();
+        app.run("frame.create", json!({"rect": [36, 36, 156, 102]})).unwrap();
+        app.run("app.save", json!({})).unwrap();
+        super::finish_browser_saves(&mut app, true);
+        let uid = app.session.active().unwrap().uid;
+        app.run("file.new", json!({"title": "Other tab"})).unwrap();
+        for method in ["command", "engine.execute", "ui.menu.invoke"] {
+            let reply = page(&mut app, method, json!({"command": "file.close", "params": {"index": 0}}));
+            assert_eq!(reply["ok"], true, "{reply}");
+            let prompt = app.ui.dialog.as_ref().unwrap();
+            assert_eq!(prompt.id, "closeDocument");
+            assert_eq!(prompt.fields["uid"], uid);
+            assert!(app.session.documents()[0].is_dirty() && app.has_unsaved_work());
+            assert_eq!(app.session.documents().len(), 2);
+            if method == "ui.menu.invoke" {
+                break;
+            }
+            assert_eq!(page(&mut app, "ui.dialog.cancel", json!({}))["ok"], true);
+        }
+        app.ui.dialog.as_mut().unwrap().fields.insert("discard".into(), json!(true));
+        assert_eq!(page(&mut app, "ui.dialog.confirm", json!({}))["ok"], true);
+        assert_eq!(app.session.documents().len(), 1, "the already-answered close does not ask again");
+        assert_eq!(app.session.active().unwrap().doc.title, "Other tab");
+    }
 }
 
 #[test]

@@ -467,6 +467,12 @@ fn control_click(app: &mut DesignApp, ctx: &egui::Context, req: &ControlRequest)
     ok(Value::Null)
 }
 
+fn browser_close_document(app: &mut DesignApp, params: &Value) -> Outcome {
+    let index = params.get("index").and_then(Value::as_u64).and_then(|i| usize::try_from(i).ok());
+    let waiting = menus::close_document(app, index);
+    ok(json!({"waitingForSave": waiting, "dialog": app.ui.dialog.as_ref().map(|d| d.id.clone())}))
+}
+
 fn handle_request(app: &mut DesignApp, ctx: &egui::Context, req: &ControlRequest) -> Outcome {
     let p = &req.params;
     let s = |k: &str| p.get(k).and_then(Value::as_str);
@@ -474,10 +480,13 @@ fn handle_request(app: &mut DesignApp, ctx: &egui::Context, req: &ControlRequest
         "ui.menu.invoke" if p.get("params").is_none_or(Value::is_null) => {
             // Exactly like choosing the menu item (commands ending in "…" open their dialog).
             let Some(id) = s("command").or(s("id")) else { return err("missing `command`") };
-            if app.services.is_web()
-                && let Some(reason) = menus::unavailable_on_web(id)
-            {
-                return err(reason);
+            if app.services.is_web() {
+                if id == "file.close" {
+                    return browser_close_document(app, &Value::Null);
+                }
+                if let Some(reason) = menus::unavailable_on_web(id) {
+                    return err(reason);
+                }
             }
             menus::activate(app, id, &Value::Null);
             ok(json!({"dialog": app.ui.dialog.as_ref().map(|d| d.id.clone())}))
@@ -489,6 +498,9 @@ fn handle_request(app: &mut DesignApp, ctx: &egui::Context, req: &ControlRequest
             // A key the command's description doesn't name is an error, not a default (#776).
             if let Err(e) = designcraft_engine::check_params(id, &params) {
                 return err(e.to_string());
+            }
+            if id == "file.close" && app.services.is_web() {
+                return browser_close_document(app, &params);
             }
             wrap(app.run(id, params))
         }

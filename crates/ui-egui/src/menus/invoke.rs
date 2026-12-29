@@ -3,12 +3,12 @@ use super::ui_commands::ui_label;
 use super::{DesignApp, Value, json};
 
 /// Close document `index` (the active one when `None`) the way the user asks for it: with the
-/// tab's ×, File ▸ Close or its shortcut. A document with unsaved changes asks first, because
-/// closing also discards its recovery data. Scripts and agents use `file.close`, which never asks.
-pub fn close_document(app: &mut DesignApp, index: Option<usize>) {
-    let Some(i) = index.or(app.session.active_index()) else { return };
+/// tab's ×, File ▸ Close or the browser command. A dirty document asks first. Return whether
+/// the request is queued behind browser writes. The inner `file.close` applies an answered close.
+pub fn close_document(app: &mut DesignApp, index: Option<usize>) -> bool {
+    let Some(i) = index.or(app.session.active_index()) else { return false };
     if crate::web_save::defer_close(app, Some(i)) {
-        return;
+        return true;
     }
     match app.session.documents().get(i) {
         Some(d) if d.is_dirty() => {
@@ -18,6 +18,7 @@ pub fn close_document(app: &mut DesignApp, index: Option<usize>) {
             let _ = app.run("file.close", json!({"index": i}));
         }
     }
+    false
 }
 
 /// A menu item was chosen. An engine command whose label ends in "…" and that takes parameters
