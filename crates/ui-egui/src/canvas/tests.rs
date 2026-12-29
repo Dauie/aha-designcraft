@@ -3574,9 +3574,8 @@ fn native_gui_input(f: &mut NativeClickFixture, events: Vec<egui::Event>, discar
 fn browser_order_letters_after_a_held_canvas_click_reach_the_clicked_story() {
     use egui::{Event, Key, Modifiers};
 
-    let keystroke = |key| [true, false].map(|pressed| Event::Key {
-        key, physical_key: Some(key), pressed, repeat: false, modifiers: Modifiers::NONE,
-    });
+    let keystroke =
+        |key| [true, false].map(|pressed| Event::Key { key, physical_key: Some(key), pressed, repeat: false, modifiers: Modifiers::NONE });
     let mut results = Vec::new();
     for fast in [false, true] {
         let mut f = native_gui_click_fixture();

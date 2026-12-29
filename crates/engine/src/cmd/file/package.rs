@@ -248,9 +248,8 @@ pub(super) fn open_zipped_package(s: &mut Session, bytes: &[u8]) -> Result<Value
         return Err(bad(ID, format!("too many files in the zip ({}; at most {MAX_PACKAGE_FILES})", z.len())));
     }
     let names = zip_names(&z);
-    let document = package_document(names.iter().map(String::as_str))
-        .ok_or_else(|| bad(ID, "no Aha Folio, IDML or InDesign document in the zip"))?
-        .to_string();
+    let document =
+        package_document(names.iter().map(String::as_str)).ok_or_else(|| bad(ID, "no Aha Folio, IDML or InDesign document in the zip"))?.to_string();
     let doc = read_entry(&mut z, &document, MAX_PACKAGE_DOCUMENT_BYTES).map_err(|e| bad(ID, format!("{document}: {e}")))?;
     let beside: Vec<&str> = names.iter().map(String::as_str).filter(|n| beside_document(&document, n)).collect();
     let (fonts, warnings) = read_fonts(&mut z, beside, FontLimits::DOCUMENT);

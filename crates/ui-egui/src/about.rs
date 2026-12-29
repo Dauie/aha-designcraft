@@ -235,7 +235,10 @@ mod framework {
             Text::new(format!("nightly-v1 · {short}")).role(TypeRole::Caption).shade(Shade::Muted).sizing(Sizing::FillWidth).show(ui);
         }
         Text::new(tr("Page layout for print and screen — fast, open and scriptable.")).sizing(Sizing::FillWidth).show(ui);
-        Text::new(tr("An independent Aha Studio fork of DesignCraft by the ArtCraft team and community.")).shade(Shade::Muted).sizing(Sizing::FillWidth).show(ui);
+        Text::new(tr("An independent Aha Studio fork of DesignCraft by the ArtCraft team and community."))
+            .shade(Shade::Muted)
+            .sizing(Sizing::FillWidth)
+            .show(ui);
         #[cfg(not(target_arch = "wasm32"))]
         {
             if discord_button(ui, tr("Join the ArtCraft Discord"), "about_discord") {
@@ -271,7 +274,8 @@ mod framework {
             Row::new().id_salt("about_siblings").wrap(true).show(ui, |ui, _| {
                 for (slug, name, what) in SIBLINGS {
                     let url = format!("{}/apps/{slug}", links::WEBSITE);
-                    if Button::new((*name).to_owned()).id_salt(("about_sibling", *slug)).tooltip(format!("{} — {url}", tr(what))).show(ui).clicked() {
+                    if Button::new((*name).to_owned()).id_salt(("about_sibling", *slug)).tooltip(format!("{} — {url}", tr(what))).show(ui).clicked()
+                    {
                         urls.push(url);
                     }
                 }

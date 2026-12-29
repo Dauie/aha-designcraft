@@ -1552,11 +1552,7 @@ fn app_bar_icon_decodes_distinct_rounded_tiles_for_stable_and_nightly() {
         for (y, rows) in source_rows.chunks_exact(bh).enumerate() {
             for x in 0..w {
                 let average = |c| {
-                    let sum: u32 = rows
-                        .iter()
-                        .flat_map(|row| row[x * bw * 4 + c..(x + 1) * bw * 4].iter().step_by(4))
-                        .map(|&v| u32::from(v))
-                        .sum();
+                    let sum: u32 = rows.iter().flat_map(|row| row[x * bw * 4 + c..(x + 1) * bw * 4].iter().step_by(4)).map(|&v| u32::from(v)).sum();
                     ((sum + area / 2) / area) as u8
                 };
                 let expected = egui::Color32::from_rgba_premultiplied(average(0), average(1), average(2), average(3));

@@ -3,7 +3,10 @@ use std::{cell::Cell, path::Path, rc::Rc, sync::Arc};
 use designcraft_engine::SaveFormat;
 
 use super::{DesignApp, Value, json};
-use crate::{BrowserSaveOutcome, app::file_dialogs::{Bound, with_path}};
+use crate::{
+    BrowserSaveOutcome,
+    app::file_dialogs::{Bound, with_path},
+};
 
 /// Both the native Save continuation and explicit control paths use this same result handler.
 pub(super) fn export_book_pdf(app: &mut DesignApp, p: &Value) -> Result<Value, String> {
@@ -72,9 +75,10 @@ fn save_browser(app: &mut DesignApp, format: SaveFormat, save_as: bool, after: s
         return Err(BROWSER_SAVE_PENDING.into());
     }
     let extension = format.extension();
-    let kept = st.path.as_deref().filter(|name| {
-        !save_as && Path::new(name).extension().and_then(|ext| ext.to_str()).is_some_and(|ext| ext.eq_ignore_ascii_case(extension))
-    });
+    let kept = st
+        .path
+        .as_deref()
+        .filter(|name| !save_as && Path::new(name).extension().and_then(|ext| ext.to_str()).is_some_and(|ext| ext.eq_ignore_ascii_case(extension)));
     // The picker compares the retained name verbatim. Only sanitize a new suggestion.
     let name = kept.map(str::to_owned).unwrap_or_else(|| {
         let title = st.doc.title.replace(['/', '\\'], "_");

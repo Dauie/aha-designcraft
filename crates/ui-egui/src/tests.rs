@@ -2102,10 +2102,8 @@ fn hidden_logic_requests_exactly_one_paint_per_tick_until_a_settled_ui_pass() {
 #[test]
 fn a_new_identical_event_is_not_mistaken_for_the_old_one() {
     use egui::{Event, pos2};
-    for (a, b) in [
-        (Event::PointerMoved(pos2(10.0, 10.0)), Event::PointerMoved(pos2(20.0, 20.0))),
-        (Event::Text("a".into()), Event::Text("b".into())),
-    ] {
+    for (a, b) in [(Event::PointerMoved(pos2(10.0, 10.0)), Event::PointerMoved(pos2(20.0, 20.0))), (Event::Text("a".into()), Event::Text("b".into()))]
+    {
         for retained in [true, false] {
             let (mut app, ctx, _) = screenshot_app();
             let mut raw = hidden_raw();
@@ -2131,7 +2129,9 @@ fn a_new_identical_event_is_not_mistaken_for_the_old_one() {
                 ctx.run_ui(std::mem::replace(&mut raw, hidden_raw()), |ui| {
                     app.logic(&ui.ctx().clone());
                     app.ui(ui);
-                }).textures_delta.clear();
+                })
+                .textures_delta
+                .clear();
             }
             assert_eq!(delivered, [first, vec![b.clone(), a.clone()]].concat(), "fresh B,A must stay in order");
             if let Event::PointerMoved(pos) = a {
@@ -2163,7 +2163,9 @@ fn a_malformed_host_pointer_keeps_its_place_before_the_hidden_control_move() {
     ctx.run_ui(raw, |ui| {
         app.logic(&ui.ctx().clone());
         app.ui(ui);
-    }).textures_delta.clear();
+    })
+    .textures_delta
+    .clear();
     assert_eq!(ctx.input(|i| i.pointer.latest_pos()), Some(control_pos));
     let mut next = egui::RawInput::default();
     app.raw_input_hook(&ctx, &mut next);

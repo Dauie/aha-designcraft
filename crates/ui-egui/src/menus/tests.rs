@@ -4220,7 +4220,8 @@ fn web_save_marks_the_document_saved_only_after_the_file_is_written() {
     crate::menus::save_then(&mut app, move |_| {
         mark_close.set(true);
         Ok(Value::Null)
-    }).unwrap();
+    })
+    .unwrap();
     let (_, _, finish) = picked.borrow_mut().take().unwrap();
     finish(Cancelled);
     crate::menus::finish_browser_saves(&mut app);
@@ -4230,7 +4231,8 @@ fn web_save_marks_the_document_saved_only_after_the_file_is_written() {
     crate::menus::save_then(&mut app, move |_| {
         mark_close.set(true);
         Ok(Value::Null)
-    }).unwrap();
+    })
+    .unwrap();
     let (_, _, finish) = picked.borrow_mut().take().unwrap();
     finish(Failed("stream close failed".into()));
     crate::menus::finish_browser_saves(&mut app);
@@ -4250,7 +4252,8 @@ fn web_save_marks_the_document_saved_only_after_the_file_is_written() {
     crate::menus::save_then(&mut app, move |_| {
         mark_close.set(true);
         Ok(Value::Null)
-    }).unwrap();
+    })
+    .unwrap();
     let (save_as, requested, finish) = picked.borrow_mut().take().unwrap();
     assert!(!save_as);
     assert_eq!(requested, name);
@@ -4268,7 +4271,9 @@ fn a_pending_browser_write_blocks_tab_close_even_after_undo_to_clean() {
     let sink = answer.clone();
     let services = crate::Services {
         download: Some(Box::new(|_, _| panic!("use the picker"))),
-        browser_save: Some(Box::new(move |_, _, _, _, finish| { *sink.borrow_mut() = Some(finish); })),
+        browser_save: Some(Box::new(move |_, _, _, _, finish| {
+            *sink.borrow_mut() = Some(finish);
+        })),
         ..Default::default()
     };
     let mut app = DesignApp::new(designcraft_engine::Session::new(), services);
@@ -4305,7 +4310,9 @@ fn new_and_open_do_not_start_while_a_browser_write_is_pending() {
     let picked = opened.clone();
     let services = crate::Services {
         download: Some(Box::new(|_, _| panic!("use the picker"))),
-        browser_save: Some(Box::new(move |_, _, _, _, finish| { *sink.borrow_mut() = Some(finish); })),
+        browser_save: Some(Box::new(move |_, _, _, _, finish| {
+            *sink.borrow_mut() = Some(finish);
+        })),
         open_async: Some(Box::new(move |_| picked.set(true))),
         ..Default::default()
     };

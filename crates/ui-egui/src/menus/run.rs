@@ -495,8 +495,14 @@ fn run_ui_part1(app: &mut DesignApp, id: &str, p: &Value) -> Option<Result<Value
             ));
             Ok(Value::Null)
         }
-        "file.close" if p.get("index").and_then(Value::as_u64).map(|i| i as usize).or(app.session.active_index())
-            .and_then(|i| app.session.documents().get(i)).is_some_and(|d| super::export::browser_save_pending(app, d.uid)) => {
+        "file.close"
+            if p.get("index")
+                .and_then(Value::as_u64)
+                .map(|i| i as usize)
+                .or(app.session.active_index())
+                .and_then(|i| app.session.documents().get(i))
+                .is_some_and(|d| super::export::browser_save_pending(app, d.uid)) =>
+        {
             app.status(super::export::BROWSER_SAVE_PENDING);
             Err(super::export::BROWSER_SAVE_PENDING.into())
         }

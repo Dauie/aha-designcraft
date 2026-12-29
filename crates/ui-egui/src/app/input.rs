@@ -500,7 +500,10 @@ mod clipboard_handoff_tests {
                 raw = egui::RawInput::default();
             }
             let frame_of = |e| frames.iter().position(|f| f.contains(e)).unwrap();
-            assert!(frame_of(&letter) < frame_of(&select) && frame_of(&select) < frame_of(&event), "{event:?}: selection needs a frame before clipboard");
+            assert!(
+                frame_of(&letter) < frame_of(&select) && frame_of(&select) < frame_of(&event),
+                "{event:?}: selection needs a frame before clipboard"
+            );
             assert_eq!(frame_of(&command), frame_of(&event));
             assert_eq!(frames.concat(), events);
         }

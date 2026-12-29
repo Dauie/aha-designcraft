@@ -144,7 +144,6 @@ pub(crate) fn show(app: &mut DesignApp, ui: &mut egui::Ui) {
         }
         ctx.request_repaint();
     }
-
 }
 
 /// A message window of the updater: `title` over `message`, with one OK button, as a framework dialog in its own layer.
