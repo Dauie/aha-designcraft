@@ -119,6 +119,9 @@ pub struct DocState {
     pub selection: Selection,
     pub history: History,
     pub path: Option<String>,
+    /// When the browser wrote a foreign suffix, suggest a compatible name next time without
+    /// displaying that suggestion as the file that was actually written.
+    pub browser_save_suggestion: Option<String>,
     /// Fingerprint of the exact bytes last read or written. Recovery states with
     /// no verified baseline must use Save As rather than trusting the current disk contents.
     #[cfg(not(target_arch = "wasm32"))]
@@ -294,6 +297,7 @@ impl DocState {
             selection: Selection::default(),
             history: History { limit: 1000, ..Default::default() },
             path,
+            browser_save_suggestion: None,
             #[cfg(not(target_arch = "wasm32"))]
             disk_version: None,
             revision,
@@ -455,6 +459,7 @@ impl DocState {
             selection: self.selection.clone(),
             history: History { limit: self.history.limit, ..Default::default() },
             path: self.path.clone(),
+            browser_save_suggestion: self.browser_save_suggestion.clone(),
             #[cfg(not(target_arch = "wasm32"))]
             disk_version: self.disk_version.clone(),
             revision: self.revision,

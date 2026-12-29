@@ -8,8 +8,8 @@
 //! - no TCP control channel (browsers can't listen on sockets);
 //! - File → Open / Place use the browser file picker; bytes arrive asynchronously through
 //!   `Services::inbox` (`.designcraft` → `file.openBytes`, images → `file.place`);
-//! - Save and Export trigger a browser download (Save in the format Preferences › File Handling
-//!   chooses);
+//! - Save uses the browser picker where available, with a download fallback. Save a Copy and
+//!   Export download without changing the saved document;
 //! - the Preferences dialog's settings and the interface preferences (language, scale,
 //!   workspaces) live in the browser's local storage (`prefs_store`), as the desktop app keeps
 //!   them in `prefs.json` and `ui.json`, and so do the named presets (`sections`);
@@ -55,4 +55,12 @@ fn main() {
 #[cfg(not(target_arch = "wasm32"))]
 fn main() {
     eprintln!("designcraft-web only runs in the browser: build it with `trunk build --release` in apps/designcraft-web");
+}
+
+#[cfg(test)]
+#[test]
+fn editor_stylesheet_has_a_cache_version() {
+    let page = include_str!("../index.html");
+    assert!(page.contains("rel=\"copy-file\" href=\"editor.css\""));
+    assert!(page.contains("rel=\"stylesheet\" href=\"./editor.css?v=1\""));
 }

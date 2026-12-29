@@ -17,6 +17,9 @@ pub(crate) fn keep_title(now: &Document, to: &mut Arc<Document>) {
 }
 
 pub(super) fn file_save(s: &mut Session, p: &Value) -> Result<Value> {
+    if cfg!(target_arch = "wasm32") {
+        return Err(EngineError::Other("Save in the browser through the editor's file picker or download".into()));
+    }
     let st = s.doc_mut()?;
     // Saving to the document's own file keeps its name, even one opened without the extension.
     let path = str_param(p, "path")
@@ -72,6 +75,7 @@ pub(super) fn file_save(s: &mut Session, p: &Value) -> Result<Value> {
         crate::cmd::buttons::rebase_history(st, dir, &path);
     }
     st.path = Some(path.clone());
+    st.browser_save_suggestion = None;
     st.saved_revision = st.revision;
     st.saved_doc = st.doc.clone();
     #[cfg(not(target_arch = "wasm32"))]
@@ -93,6 +97,9 @@ pub(super) fn file_save(s: &mut Session, p: &Value) -> Result<Value> {
 /// unsaved state. With `embedLinks`, every linked file is copied in: a document that opens
 /// anywhere.
 pub(super) fn file_save_a_copy(s: &mut Session, p: &Value) -> Result<Value> {
+    if cfg!(target_arch = "wasm32") {
+        return Err(EngineError::Other("Save a Copy in the browser through the editor's download command".into()));
+    }
     let path = str_param(p, "path").ok_or_else(|| bad("file.saveACopy", "missing `path`"))?;
     let path = with_save_extension(path);
     let embed = match p.get("embedLinks") {

@@ -27,7 +27,7 @@ impl DesignApp {
     /// Work whose identity is a consumed queue item, revision or deadline.
     pub(super) fn logic_tick(&mut self, ctx: &egui::Context) {
         self.update_screenshot_epoch(ctx);
-        crate::menus::finish_browser_saves(self);
+        crate::menus::finish_browser_saves(self, false);
         // A linked image loaded in the background (to draw it): text wraps around its outline.
         self.session.refresh_outlines_after_image_loads();
         self.drain_control(ctx);
@@ -157,6 +157,12 @@ impl DesignApp {
     /// The end of a settled `run_ui` pass: pacing, recovery and screenshot settlement. Recovery
     /// uses the monotonic clock, so a wall-clock/NTP jump cannot postpone or advance it.
     pub(super) fn ui_frame_end(&mut self, ctx: &egui::Context) {
+        let pending = self.web_saves.len();
+        let input_settled = !self.keystrokes.has_waiting_input();
+        crate::menus::finish_browser_saves(self, input_settled);
+        if self.web_saves.len() != pending {
+            ctx.request_repaint();
+        }
         let now = now_ms() / 1000.0;
         // Crash recovery: unsaved documents are written to the recovery folder every 30 s, on a
         // background thread — writing a catalogue with gigabytes of placed files took minutes, and

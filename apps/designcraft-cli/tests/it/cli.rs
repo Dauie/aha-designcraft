@@ -642,7 +642,7 @@ fn mcp_options_for_the_window() {
     };
     let o = connect(&base);
     let err = String::from_utf8_lossy(&o.stderr);
-    assert!(!o.status.success() && err.contains("no DesignCraft window takes agents") && err.contains("--control"), "{err}");
+    assert!(!o.status.success() && err.contains("no Aha Folio window takes agents") && err.contains("--control"), "{err}");
     // The window publishes another port: the app on this one (started with `--control`) isn't used.
     let other = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let other_port = other.local_addr().unwrap().port();

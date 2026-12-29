@@ -223,6 +223,8 @@ fn idml_loss(app: &mut DesignApp, ui: &mut Ui, d: &mut Dialog) -> Option<bool> {
     let removed_line = tr(app, "{} removed dictionary word(s)").replace("{}", &removed.to_string());
     let compose_using = d.fields.get("composeUsing").and_then(Value::as_bool).unwrap_or(false);
     let compose_line = tr(app, "The Compose Using setting: the file composes with both word lists");
+    let interactive = d.b("buttonsAndFormFields");
+    let interactive_line = tr(app, "Buttons and form fields");
     Stack::new().id_salt("simple_idml_loss").fill_width().show(ui, |ui, _| {
         Text::new(lead.clone()).show(ui);
         if notes > 0 {
@@ -251,6 +253,9 @@ fn idml_loss(app: &mut DesignApp, ui: &mut Ui, d: &mut Dialog) -> Option<bool> {
         }
         if compose_using {
             Text::new(format!("•  {compose_line}")).shade(Shade::Muted).show(ui);
+        }
+        if interactive {
+            Text::new(format!("•  {interactive_line}")).shade(Shade::Muted).show(ui);
         }
         Text::new(keeps.clone()).show(ui);
         check(ui, d, "dontAskAgain", again.clone(), true);

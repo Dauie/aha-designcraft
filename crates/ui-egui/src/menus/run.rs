@@ -1,6 +1,6 @@
 use super::export::{
-    export_book_pdf, export_bytes, export_epub, export_idml, export_images, export_pdf, export_pdf_named, export_png, save_document_web,
-    separations_view,
+    download_save_copy, export_book_pdf, export_bytes, export_epub, export_idml, export_images, export_pdf, export_pdf_named, export_png,
+    save_document_web, separations_view, web_save_name,
 };
 use super::invoke::guide_spread;
 use super::state::{is_window_control, menu_enabled, window_control_available};
@@ -159,7 +159,7 @@ pub(crate) type LossySave = Box<dyn FnOnce(&mut DesignApp, LossyAnswer) -> Resul
 
 /// A save as IDML (`idml`) that would lose part of the active document (editorial notes,
 /// endnotes, hyphenation exceptions, broken cell style links, stored output settings, removed words,
-/// Compose Using: `file.idmlLosses`) asks first, and `then` runs with the answer once it is given.
+/// Compose Using, buttons and form fields: `file.idmlLosses`) asks first, then runs with the answer.
 /// Otherwise `then` runs now, as Save Anyway: there is nothing to lose, or the losses were
 /// accepted for this document with Don't ask again (this session only). The engine refuses such
 /// a save without `allowLoss`, so nothing is lost without this question (CodeRabbit on #1105).
@@ -178,6 +178,7 @@ pub(super) fn guard_idml_loss(
             .any(|k| count(k) > 0)
             || flag("colorProfiles")
             || flag("composeUsing")
+            || flag("buttonsAndFormFields")
         {
             lost["uid"] = json!(uid);
             lost["dontAskAgain"] = json!(false);
@@ -286,7 +287,10 @@ fn save_to_own_file(app: &mut DesignApp, after: After) -> Result<Value, String> 
 
 /// Save a Copy to `path`, asking first when that is an IDML save that would lose content.
 fn save_copy_checked(app: &mut DesignApp, path: String) -> Result<Value, String> {
+    let web = app.services.download.is_some();
+    let path = if web { web_save_name(&path, app.session.prefs.save_format.extension())? } else { path };
     guard_idml_loss(app, is_idml_path(&path), move |app, answer| match answer {
+        LossyAnswer::SaveAnyway if web => download_save_copy(app, &path),
         LossyAnswer::SaveAnyway => {
             save_when_checked(app, move |app| run_native_save(app, "file.saveACopy", json!({"path": path, "allowLoss": true})))
         }
@@ -327,7 +331,7 @@ pub(crate) fn save_when_checked(app: &mut DesignApp, save: impl FnOnce(&mut Desi
 #[track_caller]
 pub(crate) fn save_then(app: &mut DesignApp, after: impl FnOnce(&mut DesignApp) -> Result<Value, String> + 'static) -> Result<Value, String> {
     if app.services.download.is_some() {
-        return save_document_web(app, false, Box::new(after));
+        return save_document_web(app, false, None, Some(Box::new(after)));
     }
     if app.session.active().is_some_and(|d| d.path.is_some()) {
         return save_to_own_file(app, Box::new(after));
@@ -428,7 +432,9 @@ fn run_ui_part1(app: &mut DesignApp, id: &str, p: &Value) -> Option<Result<Value
         }
         // Don't start a new document or file picker in the middle of a browser save. Report the
         // wait instead of replaying Open later, when browser user activation may be gone.
-        "app.newDocumentDialog" | "app.openDialog" | "app.openRecent" | "app.openPackageFolder" if !app.web_saves.is_empty() => {
+        "app.newDocumentDialog" | "app.openDialog" | "app.openRecent" | "app.openPackageFolder" | "app.packageDialog" | "file.package"
+            if !app.web_saves.is_empty() =>
+        {
             app.status(super::export::BROWSER_SAVE_PENDING);
             Err(super::export::BROWSER_SAVE_PENDING.into())
         }
@@ -506,8 +512,17 @@ fn run_ui_part1(app: &mut DesignApp, id: &str, p: &Value) -> Option<Result<Value
             app.status(super::export::BROWSER_SAVE_PENDING);
             Err(super::export::BROWSER_SAVE_PENDING.into())
         }
-        "app.save" | "app.saveDialog" if app.services.download.is_some() => {
-            save_document_web(app, id == "app.saveDialog", Box::new(|_| Ok(Value::Null)))
+        "app.save" | "app.saveDialog" | "file.save" | "file.saveAs" if app.services.download.is_some() => {
+            let name = match p.get("path") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(path)) => match web_save_name(path, app.session.prefs.save_format.extension()) {
+                    Ok(name) => Some(name),
+                    Err(error) => return Some(Err(error)),
+                },
+                Some(_) => return Some(Err("`path` must be a string".into())),
+            };
+            let save_as = name.is_some() || matches!(id, "app.saveDialog" | "file.saveAs");
+            save_document_web(app, save_as, name, None)
         }
         "app.save" => {
             if app.session.active().is_some_and(|d| d.path.is_some()) {
@@ -525,6 +540,12 @@ fn run_ui_part1(app: &mut DesignApp, id: &str, p: &Value) -> Option<Result<Value
         "app.quit" => {
             app.request_quit();
             Ok(Value::Null)
+        }
+        "file.saveACopy" if app.services.download.is_some() => {
+            if !matches!(p.get("embedLinks"), None | Some(Value::Null | Value::Bool(false))) {
+                return Some(Err("Embedding links in Save a Copy needs the desktop app".into()));
+            }
+            return run_ui(app, "app.saveCopyDialog", p);
         }
         "app.saveCopyDialog" => match p.get("path").and_then(Value::as_str) {
             Some(path) => save_copy_checked(app, path.to_string()),

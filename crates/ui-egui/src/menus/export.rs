@@ -38,25 +38,25 @@ pub(crate) struct BrowserSave {
     revision: u64,
     snapshot: Arc<designcraft_doc::Document>,
     answer: Rc<Cell<Option<BrowserSaveOutcome>>>,
-    after: super::run::After,
+    after: Option<super::run::After>,
 }
 
 /// Ask about IDML loss first. Run a close continuation only after the picker writes the file.
-pub(super) fn save_document_web(app: &mut DesignApp, save_as: bool, after: super::run::After) -> Result<Value, String> {
+pub(super) fn save_document_web(app: &mut DesignApp, save_as: bool, name: Option<String>, after: Option<super::run::After>) -> Result<Value, String> {
     use super::run::LossyAnswer;
     let st = app.session.active().ok_or("no document")?;
     let uid = st.uid;
-    let format = st
-        .path
+    let kept = if save_as { None } else { st.browser_save_suggestion.as_deref().or(st.path.as_deref()) };
+    let format = name
         .as_deref()
-        .filter(|_| !save_as)
+        .or(kept)
         .and_then(|path| Path::new(path).extension()?.to_str())
         .and_then(|ext| [SaveFormat::Designcraft, SaveFormat::Idml].into_iter().find(|f| ext.eq_ignore_ascii_case(f.extension())))
         .unwrap_or(app.session.prefs.save_format);
     super::run::guard_idml_loss(app, format == SaveFormat::Idml, move |app, answer| {
         let result = match answer {
-            LossyAnswer::SaveAnyway => save_browser(app, format, save_as, after),
-            LossyAnswer::SaveAsDesigncraft => save_browser(app, SaveFormat::Designcraft, true, after),
+            LossyAnswer::SaveAnyway => save_browser(app, format, save_as, name, after),
+            LossyAnswer::SaveAsDesigncraft => save_browser(app, SaveFormat::Designcraft, true, None, after),
             LossyAnswer::Cancel => {
                 app.browser_save_unconfirmed(uid);
                 Ok(Value::Null)
@@ -69,18 +69,30 @@ pub(super) fn save_document_web(app: &mut DesignApp, save_as: bool, after: super
     })
 }
 
-fn save_browser(app: &mut DesignApp, format: SaveFormat, save_as: bool, after: super::run::After) -> Result<Value, String> {
+/// A path supplied to a browser command is a name suggestion, never permission to write that path.
+pub(super) fn web_save_name(path: &str, ext: &str) -> Result<String, String> {
+    let name = path.rsplit(['/', '\\']).next().filter(|name| !matches!(*name, "" | "." | "..")).ok_or("no file name")?;
+    Ok(super::run::with_save_extension(name, ext))
+}
+
+fn save_browser(
+    app: &mut DesignApp,
+    format: SaveFormat,
+    save_as: bool,
+    name: Option<String>,
+    after: Option<super::run::After>,
+) -> Result<Value, String> {
     let st = app.session.active().ok_or("no document")?;
     if browser_save_pending(app, st.uid) {
         return Err(BROWSER_SAVE_PENDING.into());
     }
     let extension = format.extension();
-    let kept = st
-        .path
-        .as_deref()
-        .filter(|name| !save_as && Path::new(name).extension().and_then(|ext| ext.to_str()).is_some_and(|ext| ext.eq_ignore_ascii_case(extension)));
+    let kept =
+        st.browser_save_suggestion.as_deref().or(st.path.as_deref()).filter(|name| {
+            !save_as && Path::new(name).extension().and_then(|ext| ext.to_str()).is_some_and(|ext| ext.eq_ignore_ascii_case(extension))
+        });
     // The picker compares the retained name verbatim. Only sanitize a new suggestion.
-    let name = kept.map(str::to_owned).unwrap_or_else(|| {
+    let name = name.or_else(|| kept.map(str::to_owned)).unwrap_or_else(|| {
         let title = st.doc.title.replace(['/', '\\'], "_");
         format!("{title}.{extension}")
     });
@@ -93,12 +105,7 @@ fn save_browser(app: &mut DesignApp, format: SaveFormat, save_as: bool, after: s
         answer: Rc::clone(&answer),
         after,
     };
-    let command = match format {
-        SaveFormat::Idml => "file.exportIdml",
-        SaveFormat::Designcraft => "file.serialize",
-    };
-    let ser = app.run(command, json!({}))?;
-    let bytes = designcraft_engine::cmd::base64_decode(ser["base64"].as_str().unwrap_or_default());
+    let bytes = document_save_bytes(app, format)?;
     if let Some(start) = app.services.browser_save.as_mut() {
         start(save.uid, save_as, name, bytes, Box::new(move |outcome| answer.set(Some(outcome))));
         app.web_saves.push(save);
@@ -110,29 +117,58 @@ fn save_browser(app: &mut DesignApp, format: SaveFormat, save_as: bool, after: s
     Ok(json!({"downloaded": name}))
 }
 
-pub(crate) fn finish_browser_saves(app: &mut DesignApp) {
+fn document_save_bytes(app: &mut DesignApp, format: SaveFormat) -> Result<Vec<u8>, String> {
+    let command = match format {
+        SaveFormat::Idml => "file.exportIdml",
+        SaveFormat::Designcraft => "file.serialize",
+    };
+    let ser = app.run(command, json!({}))?;
+    let base64 = ser["base64"].as_str().filter(|data| !data.is_empty()).ok_or("no document bytes")?;
+    Ok(designcraft_engine::cmd::base64_decode(base64))
+}
+
+/// Save a Copy downloads a separate file; neither a successful handoff nor a failure changes the original.
+pub(super) fn download_save_copy(app: &mut DesignApp, name: &str) -> Result<Value, String> {
+    let bytes = document_save_bytes(app, SaveFormat::of_path(name))?;
+    let download = app.services.download.as_mut().ok_or("no download service")?;
+    download(name, &bytes).map_err(|e| format!("could not download {name}: {e}"))?;
+    app.status(crate::i18n::tr(&app.ui.language, "Download started: {name}").replace("{name}", name));
+    Ok(json!({"downloaded": name}))
+}
+
+pub(crate) fn finish_browser_saves(app: &mut DesignApp, input_settled: bool) {
     let mut i = 0;
     while i < app.web_saves.len() {
         let Some(outcome) = app.web_saves[i].answer.take() else {
             i += 1;
             continue;
         };
+        // A continuation may close the document. Wait until the real UI has applied input.
+        // Don't settle a later receipt ahead of this one: it may displace this file's owner.
+        if !input_settled && app.web_saves[i].after.is_some() {
+            app.web_saves[i].answer.set(Some(outcome));
+            break;
+        }
         let save = app.web_saves.remove(i);
         match outcome {
             BrowserSaveOutcome::File { name, suggested_name, displaced } => {
                 if let Some(other) = displaced.and_then(|uid| app.session.document_mut(uid)) {
                     other.path = None;
+                    other.browser_save_suggestion = None;
                     // Another document now owns the written file. No file holds this baseline.
                     other.saved_doc = Arc::new((*other.saved_doc).clone());
                 }
                 if let Some(st) = app.session.document_mut(save.uid).filter(|st| st.identity_epoch == save.epoch) {
-                    // A mismatched extension isn't reusable, but the queue supplies a safe next
-                    // suggestion in the format actually written. Otherwise keep the exact name.
-                    st.path = Some(suggested_name.unwrap_or_else(|| name.clone()));
+                    // The tab shows the actual file. A foreign suffix isn't reusable, but the
+                    // queue supplies a separate suggestion in the format actually written.
+                    st.path = Some(name.clone());
+                    st.browser_save_suggestion = suggested_name;
                     st.saved_doc = save.snapshot;
                     st.saved_revision = save.revision;
                     app.status(crate::i18n::tr(&app.ui.language, "Saved to {path}").replace("{path}", &name));
-                    if let Err(error) = (save.after)(app) {
+                    if let Some(after) = save.after
+                        && let Err(error) = after(app)
+                    {
                         app.status_error("Save", error);
                     }
                 } else {

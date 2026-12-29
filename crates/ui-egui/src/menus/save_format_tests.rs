@@ -86,14 +86,10 @@ fn a_typed_extension_is_kept() {
     assert_eq!(super::run::with_save_extension("/a/Issue 3.1", "idml"), "/a/Issue 3.1.idml");
     assert_eq!(super::run::with_save_extension("/a/v1.2 Brochure", "designcraft"), "/a/v1.2 Brochure.designcraft");
 }
-/// The web build saves by download: the download is named and written in the chosen format.
+/// The download uses the chosen format, but handoff does not confirm a write.
 #[test]
 fn a_download_save_follows_the_save_format() {
     for (format, ext) in [("idml", "idml"), ("designcraft", "designcraft")] {
-        let dir = tempfile::tempdir().unwrap();
-        // The title is a path in the temporary folder: on the desktop, marking the download
-        // saved writes there too.
-        let title = dir.path().join("Brochure").to_string_lossy().to_string();
         let mut app = DesignApp::new(designcraft_engine::Session::new(), crate::Services::default());
         let got: Arc<Mutex<Vec<(String, Vec<u8>)>>> = Arc::default();
         let sink = got.clone();
@@ -102,14 +98,92 @@ fn a_download_save_follows_the_save_format() {
             Ok(())
         }));
         app.run("prefs.set", json!({"saveFormat": format})).unwrap();
-        app.run("file.new", json!({"title": title})).unwrap();
+        app.run("file.new", json!({"title": "Brochure"})).unwrap();
         app.run("frame.create", json!({"rect": [72, 72, 400, 200], "content": "text", "text": "Hello"})).unwrap();
         app.run("app.save", json!({})).unwrap();
         let got = got.lock().unwrap();
         let [(name, bytes)] = got.as_slice() else { panic!("one download: {:?}", got.len()) };
         assert!(name.ends_with(&format!("Brochure.{ext}")), "{name}");
         assert_eq!(designcraft_idml::is_idml(bytes), format == "idml", "{format}");
-        assert!(!app.session.active().unwrap().is_dirty(), "the document counts as saved");
+        let doc = app.session.active().unwrap();
+        assert!(doc.is_dirty() && doc.path.is_none() && app.has_unsaved_work(), "a download is not a confirmed write");
+    }
+}
+
+#[test]
+fn browser_save_a_copy_downloads_reopenable_bytes_without_retargeting_or_cleaning() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Brochure.designcraft");
+    let mut app = DesignApp::new(designcraft_engine::Session::new(), crate::Services::default());
+    app.run("file.new", json!({"title": "Brochure"})).unwrap();
+    app.run("file.saveAs", json!({"path": path})).unwrap();
+    let item = app.run("frame.create", json!({"rect": [72, 72, 400, 200]})).unwrap()["id"].as_u64().unwrap();
+    let got: Arc<Mutex<Vec<(String, Vec<u8>)>>> = Arc::default();
+    let sink = got.clone();
+    app.services.download = Some(Box::new(move |name, bytes| {
+        sink.lock().unwrap().push((name.to_string(), bytes.to_vec()));
+        Ok(())
+    }));
+    let baseline = app.session.active().unwrap().saved_doc.clone();
+    let named = dir.path().join("Named.designcraft");
+    for (id, params, name) in
+        [("file.saveACopy", json!({"path": named}), "Named.designcraft"), ("app.saveCopyDialog", json!({}), "Brochure copy.designcraft")]
+    {
+        let receipt = app.run(id, params).unwrap();
+        assert_eq!(receipt["downloaded"], name);
+        let (actual, bytes) = got.lock().unwrap().pop().expect("the browser download received the copy");
+        assert_eq!(actual, name);
+        let mut reopened = designcraft_engine::Session::new();
+        reopened.execute("file.openBytes", &json!({"name": actual, "base64": designcraft_engine::cmd::base64_encode(&bytes)})).unwrap();
+        assert!(reopened.active().unwrap().doc.item(designcraft_doc::ItemId(item)).is_some());
+        let doc = app.session.active().unwrap();
+        assert!(Arc::ptr_eq(&doc.saved_doc, &baseline) && doc.is_dirty());
+        assert_eq!(doc.path.as_deref(), path.to_str());
+    }
+    assert!(!named.exists(), "the browser command did not use the native writer");
+    app.services.download = Some(Box::new(|_, _| Err("blocked".into())));
+    assert!(app.run("app.saveCopyDialog", json!({})).unwrap_err().contains("blocked"));
+    assert!(app.has_unsaved_work());
+}
+
+#[test]
+fn close_save_as_idml_asks_about_buttons_and_form_fields_before_starting_the_write() {
+    use crate::BrowserSaveOutcome::File;
+    for (command, config) in [("button.set", json!({"action": "lastPage"})), ("form.set", json!({"kind": "textField"}))] {
+        let answer = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let sink = answer.clone();
+        let services = crate::Services {
+            download: Some(Box::new(|_, _| panic!("use the picker"))),
+            browser_save: Some(Box::new(move |_, _, name, bytes, finish| {
+                assert!(name.ends_with(".idml") && designcraft_idml::is_idml(&bytes));
+                *sink.borrow_mut() = Some(finish);
+            })),
+            ..Default::default()
+        };
+        let mut app = DesignApp::new(designcraft_engine::Session::new(), services);
+        app.run("prefs.set", json!({"saveFormat": "idml"})).unwrap();
+        app.run("file.new", json!({"title": "Interactive"})).unwrap();
+        let item = app.run("frame.create", json!({"rect": [72, 72, 400, 200]})).unwrap()["id"].clone();
+        let mut params = config;
+        params["ids"] = json!([item]);
+        app.run(command, params).unwrap();
+        crate::menus::close_document(&mut app, None);
+        crate::dialogs::confirm(&mut app).unwrap(); // Save in Close Document
+        let loss = app.ui.dialog.as_ref().expect("interactive objects need an IDML loss question");
+        assert_eq!(loss.id, "idmlLoss");
+        assert_eq!(loss.fields["buttonsAndFormFields"], true);
+        assert!(answer.borrow().is_none(), "no write until the loss is accepted");
+        crate::dialogs::cancel(&mut app);
+        assert!(app.has_unsaved_work());
+        assert!(answer.borrow().is_none());
+
+        crate::menus::close_document(&mut app, None);
+        crate::dialogs::confirm(&mut app).unwrap();
+        crate::dialogs::confirm(&mut app).unwrap(); // Save Anyway in IDML loss question
+        let finish = answer.borrow_mut().take().unwrap();
+        finish(File { name: "Interactive.idml".into(), suggested_name: None, displaced: None });
+        crate::menus::finish_browser_saves(&mut app, true);
+        assert!(app.session.documents().is_empty());
     }
 }
 

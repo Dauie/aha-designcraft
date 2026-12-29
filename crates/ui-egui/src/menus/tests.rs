@@ -4224,7 +4224,7 @@ fn web_save_marks_the_document_saved_only_after_the_file_is_written() {
     .unwrap();
     let (_, _, finish) = picked.borrow_mut().take().unwrap();
     finish(Cancelled);
-    crate::menus::finish_browser_saves(&mut app);
+    crate::menus::finish_browser_saves(&mut app, true);
     assert!(!closed.get() && app.has_unsaved_work());
 
     let mark_close = closed.clone();
@@ -4235,7 +4235,7 @@ fn web_save_marks_the_document_saved_only_after_the_file_is_written() {
     .unwrap();
     let (_, _, finish) = picked.borrow_mut().take().unwrap();
     finish(Failed("stream close failed".into()));
-    crate::menus::finish_browser_saves(&mut app);
+    crate::menus::finish_browser_saves(&mut app, true);
     assert!(!closed.get(), "a failed write doesn't run the close continuation");
     assert!(app.session.active().unwrap().is_dirty() && app.has_unsaved_work());
     assert!(app.ui.status.contains("stream close failed"));
@@ -4246,7 +4246,7 @@ fn web_save_marks_the_document_saved_only_after_the_file_is_written() {
     app.run("frame.create", json!({"rect": [48, 56, 280, 180]})).unwrap();
     let name = "Page layout (1).designcraft";
     finish(File { name: name.into(), suggested_name: None, displaced: None });
-    crate::menus::finish_browser_saves(&mut app);
+    crate::menus::finish_browser_saves(&mut app, false);
     assert!(app.has_unsaved_work(), "the newer frame was not written");
     let mark_close = closed.clone();
     crate::menus::save_then(&mut app, move |_| {
@@ -4259,7 +4259,7 @@ fn web_save_marks_the_document_saved_only_after_the_file_is_written() {
     assert_eq!(requested, name);
     assert!(!closed.get(), "the close continuation waits for the write");
     finish(File { name: name.into(), suggested_name: None, displaced: None });
-    crate::menus::finish_browser_saves(&mut app);
+    crate::menus::finish_browser_saves(&mut app, true);
     assert!(closed.get());
     assert!(!app.has_unsaved_work());
 }
@@ -4285,7 +4285,7 @@ fn a_pending_browser_write_blocks_tab_close_even_after_undo_to_clean() {
     };
     app.run("app.save", json!({})).unwrap();
     complete();
-    crate::menus::finish_browser_saves(&mut app);
+    crate::menus::finish_browser_saves(&mut app, false);
     app.run("frame.create", json!({"rect": [25, 25, 95, 95]})).unwrap();
     app.run("app.save", json!({})).unwrap();
     app.run("edit.undo", json!({})).unwrap();
@@ -4297,12 +4297,12 @@ fn a_pending_browser_write_blocks_tab_close_even_after_undo_to_clean() {
     assert_eq!(app.ui.status, "A save is already in progress");
     assert!(app.run("file.close", json!({"index": index})).is_err());
     complete();
-    crate::menus::finish_browser_saves(&mut app);
+    crate::menus::finish_browser_saves(&mut app, false);
     assert!(app.session.active().unwrap().is_dirty(), "the open tab keeps the older revision");
 }
 
 #[test]
-fn new_and_open_do_not_start_while_a_browser_write_is_pending() {
+fn new_open_and_package_do_not_start_while_a_browser_write_is_pending() {
     use crate::BrowserSaveOutcome::File;
     let answer = std::rc::Rc::new(std::cell::RefCell::new(None));
     let sink = answer.clone();
@@ -4325,15 +4325,53 @@ fn new_and_open_do_not_start_while_a_browser_write_is_pending() {
     let open = app.run("app.openDialog", json!({}));
     assert!(new.is_err() && app.ui.dialog.is_none(), "New must not begin while the write is pending");
     assert!(open.is_err() && !opened.get(), "Open must not call the picker while the write is pending");
+    for command in ["app.packageDialog", "file.package"] {
+        assert_eq!(app.run(command, json!({})).unwrap_err(), "A save is already in progress");
+        assert!(app.ui.dialog.is_none(), "{command} did not start packaging");
+    }
 
     let finish = answer.borrow_mut().take().unwrap();
     finish(File { name: "Layout.designcraft".into(), suggested_name: None, displaced: None });
-    crate::menus::finish_browser_saves(&mut app);
+    crate::menus::finish_browser_saves(&mut app, false);
     assert!(!app.has_unsaved_work());
+    app.run("app.packageDialog", json!({})).unwrap();
+    assert!(app.ui.dialog.take().is_some(), "Package can open its dialog after the write");
     app.run("app.openDialog", json!({})).unwrap();
     assert!(opened.get(), "Open can call the picker after the write");
     app.run("app.newDocumentDialog", json!({})).unwrap();
     assert!(app.ui.dialog.is_some(), "New can show its dialog after the write");
+}
+
+#[test]
+fn the_browser_tab_shows_the_actual_written_name_not_the_next_picker_suggestion() {
+    use crate::BrowserSaveOutcome::File;
+    let answer = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let sink = answer.clone();
+    let services = crate::Services {
+        download: Some(Box::new(|_, _| panic!("use the picker"))),
+        browser_save: Some(Box::new(move |_, _, name, _, finish| {
+            *sink.borrow_mut() = Some((name, finish));
+        })),
+        ..Default::default()
+    };
+    let mut app = DesignApp::new(designcraft_engine::Session::new(), services);
+    app.run("file.new", json!({"title": "Layout"})).unwrap();
+    app.run("frame.create", json!({"rect": [20, 20, 100, 100]})).unwrap();
+    app.run("app.saveDialog", json!({})).unwrap();
+    let (suggested, finish) = answer.borrow_mut().take().unwrap();
+    assert_eq!(suggested, "Layout.designcraft");
+    finish(File { name: "Copy.other".into(), suggested_name: Some(suggested), displaced: None });
+    crate::menus::finish_browser_saves(&mut app, false);
+    assert_eq!(app.session.active().unwrap().title(), "Copy.other");
+    assert!(!app.has_unsaved_work());
+
+    app.run("prefs.set", json!({"saveFormat": "idml"})).unwrap();
+    app.run("app.save", json!({})).unwrap();
+    let (suggested, finish) = answer.borrow_mut().take().unwrap();
+    assert_eq!(suggested, "Layout.designcraft", "retry suggests the format actually written");
+    finish(crate::BrowserSaveOutcome::Cancelled);
+    crate::menus::finish_browser_saves(&mut app, false);
+    assert_eq!(app.session.active().unwrap().title(), "Copy.other");
 }
 
 /// The names of the start screen's buttons (its cards among them), as its AccessKit tree names them.

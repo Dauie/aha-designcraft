@@ -100,6 +100,8 @@ pub struct Unwritten {
     pub removed_words: usize,
     /// Compose Using is other than both lists: not written, so the package composes with both.
     pub compose_using: bool,
+    /// Interactive buttons and form fields are not written.
+    pub buttons_and_form_fields: bool,
 }
 
 impl Unwritten {
@@ -130,6 +132,7 @@ pub fn unwritten(d: &designcraft_doc::Document) -> Unwritten {
         ink_settings: unwritten_ink_settings(d),
         removed_words: d.removed_words.len(),
         compose_using: !d.settings.compose_using.is_both(),
+        buttons_and_form_fields: d.placed_items().into_iter().any(|item| item.button.is_some() || item.form_field.is_some()),
         ..Unwritten::default()
     };
     d.stories.values().fold(all, |u, st| Unwritten {

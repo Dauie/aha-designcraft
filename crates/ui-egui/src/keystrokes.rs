@@ -255,6 +255,11 @@ fn repeats(events: &[Event], at: usize, held: Option<Key>) -> bool {
 }
 
 impl Keystrokes {
+    /// Whether a later UI pass still has events to apply before a document may close.
+    pub(crate) fn has_waiting_input(&self) -> bool {
+        !self.waiting.is_empty()
+    }
+
     /// Leaves in `raw` what the coming frame may take and keeps the rest for the next ones.
     /// `place` is what takes the keys now, usually [`Place::of`]. An app that takes a key out of the
     /// events because of another one in the same frame does it before this call.
