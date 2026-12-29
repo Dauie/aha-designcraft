@@ -1,5 +1,3 @@
-use std::path::Path;
-
 use super::{DesignApp, Value, json};
 use crate::app::file_dialogs::{Bound, with_path};
 

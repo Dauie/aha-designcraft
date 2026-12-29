@@ -75,7 +75,6 @@ impl DesignApp {
 
     /// Start the background font scan, establish the monotonic timing origin, and initialize document, view, input, screenshot, dialog and control state.
     pub fn new(session: Session, services: Services) -> Self {
-        let web = services.is_web();
         // The font menus and the first file opened need the installed fonts: catalog them now.
         designcraft_fonts::FontDb::global().scan_in_background();
         Self::new_state(session, services)
@@ -89,6 +88,7 @@ impl DesignApp {
     }
 
     fn new_state(session: Session, services: Services) -> Self {
+        let web = services.is_web();
         // The app owns the monotonic origin for recovery timing and frame pacing; `now_ms` itself
         // is process-global so screenshot deadlines stay comparable across hosts.
         let now = now_ms() / 1000.0;

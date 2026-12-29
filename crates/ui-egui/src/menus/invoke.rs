@@ -4,7 +4,7 @@ use super::{DesignApp, Value, json};
 
 /// Close document `index` (the active one when `None`) the way the user asks for it: with the
 /// tab's ×, File ▸ Close or the browser command. A dirty document asks first. Return whether
-/// the request is queued behind browser writes. The inner `file.close` applies an answered close.
+/// the request is queued behind browser writes. The inner close applies an answered close.
 pub fn close_document(app: &mut DesignApp, index: Option<usize>) -> bool {
     let Some(i) = index.or(app.session.active_index()) else { return false };
     if crate::web_save::defer_close(app, Some(i)) {
@@ -15,7 +15,7 @@ pub fn close_document(app: &mut DesignApp, index: Option<usize>) -> bool {
             app.ui.dialog = Some(crate::dialogs::Dialog::new("closeDocument", json!({"uid": d.uid, "title": d.title(), "discard": false})));
         }
         _ => {
-            let _ = app.run("file.close", json!({"index": i}));
+            let _ = app.close_answered_document(i);
         }
     }
     false

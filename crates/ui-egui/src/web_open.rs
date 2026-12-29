@@ -1,6 +1,8 @@
 //! File > Open in Folio reads the picked file into a new tab without changing the open documents.
 use std::{cell::Cell, rc::Rc};
 
+use craft_file_formats::{Format, detect};
+use designcraft_engine::SaveFormat;
 use serde_json::{Value, json};
 
 use crate::DesignApp;
@@ -92,8 +94,14 @@ fn install(app: &mut DesignApp, name: String, opened: BrowserOpened) -> Result<(
     if opened.bytes.len() as u64 > crate::BROWSER_DOCUMENT_MAX_BYTES {
         return Err("The file is too large to open in the browser.".into());
     }
-    // Only writable formats can become a Save target. An InDesign file or zipped package is imported.
-    let can_reuse = crate::browser_document_rules(&name).check(&name, opened.bytes.len() as u64).is_ok();
+    // The bytes decide what was opened; the name decides what Save would write. Match the
+    // engine's IDML exception: only real IDML named .idml, with Save Format set to IDML.
+    let can_reuse = crate::browser_document_rules(&name).check(&name, opened.bytes.len() as u64).is_ok()
+        && match detect("", &opened.bytes) {
+            Some(Format::DesignCraft | Format::DesignCraftJson) => SaveFormat::of_path(&name) == SaveFormat::Designcraft,
+            Some(Format::Idml) => app.session.prefs.save_format.keeps_open_idml(&name),
+            _ => false,
+        };
     let same_name = app.session.documents().iter().any(|d| d.title().eq_ignore_ascii_case(&name));
     let before = app.session.documents().len();
     app.open_named_file("file.openBytes", json!({"name":name, "base64":designcraft_engine::cmd::base64_encode(&opened.bytes)}), name.clone())?;

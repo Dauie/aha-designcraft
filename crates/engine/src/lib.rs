@@ -780,6 +780,11 @@ impl SaveFormat {
         let idml = std::path::Path::new(path).extension().is_some_and(|e| e.eq_ignore_ascii_case("idml"));
         if idml { SaveFormat::Idml } else { SaveFormat::Designcraft }
     }
+
+    /// Whether a file already identified as genuine IDML may be the target of a plain Save.
+    pub fn keeps_open_idml(self, path: &str) -> bool {
+        self == SaveFormat::Idml && Self::of_path(path) == SaveFormat::Idml
+    }
 }
 
 /// How content from other applications pastes (Preferences › Clipboard Handling).

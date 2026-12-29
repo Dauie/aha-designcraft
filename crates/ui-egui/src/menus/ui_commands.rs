@@ -15,6 +15,7 @@ pub(crate) fn unavailable_on_web(id: &str) -> Option<&'static str> {
         "book.save" | "book.saveAs" | "app.exportBookPdf" | "book.exportPdf" => {
             "Aha Folio can't save or export a Book in the browser. Use the desktop app."
         }
+        "file.revert" => "Revert isn't available in the web edition of Aha Folio.",
         "links.copyTo" => "Aha Folio can't copy linked files to a folder in the browser. Use the desktop app.",
         "file.recovery.save" => "Aha Folio can't save recovery files to a folder in the browser.",
         "help.discord" | "help.website" | "help.appPage" | "help.app" | "help.issues" | "help.checkForUpdates" => {

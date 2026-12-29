@@ -382,6 +382,11 @@ pub fn run_ui(app: &mut DesignApp, id: &str, p: &Value) -> Option<Result<Value, 
 
 fn run_ui_inner(app: &mut DesignApp, id: &str, p: &Value) -> Option<Result<Value, String>> {
     if app.services.is_web() {
+        if id == "file.close" {
+            let index = p.get("index").and_then(Value::as_u64).and_then(|i| usize::try_from(i).ok());
+            let waiting = super::close_document(app, index);
+            return Some(Ok(json!({"waitingForSave": waiting, "dialog": app.ui.dialog.as_ref().map(|d| &d.id)})));
+        }
         if let Some(reason) = super::unavailable_on_web(id) {
             app.status(reason);
             return Some(Err(reason.into()));
@@ -523,10 +528,6 @@ fn run_ui_part1(app: &mut DesignApp, id: &str, p: &Value) -> Option<Result<Value
                 json!({"path": path, "styles": info["paragraph"], "charStyles": info["character"], "conflicts": info["conflicts"], "styleConflicts": "useExisting", "removeStyles": false, "map": {}}),
             ));
             Ok(Value::Null)
-        }
-        "file.close" if app.web_saves.pending() => {
-            let index = p.get("index").and_then(Value::as_u64).and_then(|i| usize::try_from(i).ok()).or(app.session.active_index());
-            if crate::web_save::defer_close(app, index) { Ok(json!({"waitingForSave": true})) } else { Ok(Value::Null) }
         }
         "app.save" | "app.saveDialog" | "file.save" | "file.saveAs" if app.services.download.is_some() => {
             let name = match p.get("path") {

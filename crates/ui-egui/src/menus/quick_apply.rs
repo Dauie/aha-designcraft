@@ -27,8 +27,8 @@ pub fn palette(app: &mut DesignApp, ctx: &egui::Context) {
     let recent: Vec<CommandRef> = recents.iter().filter(|command| listed(command)).take(RECENT_SHOWN).cloned().collect();
     let mut suggested = recent.clone();
     if shown.contains(&QuickType::Commands) {
-        for item in quick_apply_items(&app.session, "", crate::cjk_features(app)) {
-            let command = CommandRef::new(listed_command(&item.id));
+        for (id, _, _) in visible_commands(app).take(14) {
+            let command = CommandRef::new(listed_command(id));
             if !suggested.contains(&command) {
                 suggested.push(command);
             }
@@ -82,7 +82,6 @@ pub fn palette(app: &mut DesignApp, ctx: &egui::Context) {
 /// kind as the path), then the searched commands in the interface language, found by their English label too.
 pub(super) fn palette_entries(app: &DesignApp, shown: &[QuickType]) -> Vec<HelpEntry> {
     let lang = app.ui.language.as_str();
-    let cjk = crate::cjk_features(app);
     let icon = |kind: QuickType| IconSpec::svg(crate::icons::id(kind.icon()));
     let mut out: Vec<HelpEntry> = Vec::new();
     if let Some(st) = app.session.active() {
@@ -97,8 +96,7 @@ pub(super) fn palette_entries(app: &DesignApp, shown: &[QuickType]) -> Vec<HelpE
         }
     }
     if shown.contains(&QuickType::Commands) {
-        let commands = quick_commands().filter(|(id, _, _)| cjk || !CJK_ONLY.contains(id));
-        out.extend(commands.map(|(id, label, _)| {
+        out.extend(visible_commands(app).map(|(id, label, _)| {
             HelpEntry::new(CommandRef::new(listed_command(id)), crate::i18n::tr(lang, label).to_owned())
                 .with_english(label)
                 .with_icon(icon(QuickType::Commands))
@@ -553,6 +551,10 @@ pub(super) fn quick_commands() -> impl Iterator<Item = (&'static str, &'static s
         .chain(UI_COMMANDS.iter().filter(|c| !NOT_SEARCHED.contains(&c.0)).map(|c| (c.0, c.1, c.2)))
 }
 
+fn visible_commands(app: &DesignApp) -> impl Iterator<Item = (&'static str, &'static str, Option<&'static str>)> {
+    quick_commands().filter(move |(id, _, _)| shown(app, id) && shown(app, listed_command(id)))
+}
+
 /// Whether any of `texts` contains the lowercased query (an empty query matches everything).
 fn quick_match(query_lower: &str, texts: &[&str]) -> bool {
     query_lower.is_empty() || texts.iter().any(|t| t.to_lowercase().contains(query_lower))
@@ -569,11 +571,11 @@ pub fn command_search(app: &DesignApp, query: &str) -> Vec<QuickItem> {
     }
     let lang = app.ui.language.as_str();
     let mut out: Vec<QuickItem> = Vec::new();
-    for (id, label, _) in quick_commands() {
+    for (id, label, _) in visible_commands(app) {
         let shown = crate::i18n::tr(lang, label);
         // The command the key and the menu row run for it (`listed_command`), so the row shows that key.
         let listed = listed_command(id);
-        if out.len() >= 14 || !self::shown(app, id) || out.iter().any(|it| it.id == listed) || !quick_match(&ql, &[shown, label, id]) {
+        if out.len() >= 14 || out.iter().any(|it| it.id == listed) || !quick_match(&ql, &[shown, label, id]) {
             continue;
         }
         out.push(QuickItem { label: shown.to_string(), id: listed.to_string(), params: Value::Null, shortcut: shortcut_of(app, listed), kind: "" });

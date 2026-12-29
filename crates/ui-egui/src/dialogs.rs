@@ -5543,7 +5543,7 @@ fn confirm_part5(app: &mut DesignApp, d: Dialog) -> Result<Value, String> {
             // Closes the document once it is saved (or at once, for Don't Save). Still unsaved, the
             // save failed: the document stays open.
             let close = move |app: &mut DesignApp| match index(app) {
-                Some(i) if discard || app.session.documents().get(i).is_some_and(|doc| !doc.is_dirty()) => app.run("file.close", json!({"index": i})),
+                Some(i) if discard || app.session.documents().get(i).is_some_and(|doc| !doc.is_dirty()) => app.close_answered_document(i),
                 _ => Ok(Value::Null),
             };
             if discard {

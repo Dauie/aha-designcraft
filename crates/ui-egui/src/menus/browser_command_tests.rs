@@ -56,6 +56,54 @@ fn disk_layout() -> Vec<u8> {
 }
 
 #[test]
+fn browser_open_only_reuses_real_idml_when_the_name_and_save_preference_allow_it() {
+    use crate::{BrowserOpenSelection, BrowserOpened};
+    use std::cell::Cell;
+
+    let mut source = designcraft_engine::Session::new();
+    source.execute("file.new", &json!({"title": "From InDesign"})).unwrap();
+    let idml = designcraft_idml::export_idml(&source.active().unwrap().doc);
+    for (name, preference, suggested, in_place) in [
+        ("Import.idml", "designcraft", "Import.designcraft", false),
+        ("Import.designcraft", "idml", "Import.designcraft.idml", false),
+        ("Import.idml", "idml", "Import.idml", true),
+    ] {
+        let (mut app, _) = web_app();
+        app.run("prefs.set", json!({"saveFormat": preference})).unwrap();
+        let kept = Rc::new(Cell::new(None));
+        let disk = Rc::new(RefCell::new(idml.clone()));
+        let (open_kept, open_disk) = (kept.clone(), disk.clone());
+        app.services.browser_open = Some(Box::new(move |picked| {
+            let (kept, bytes) = (open_kept.clone(), open_disk.borrow().clone());
+            picked(Ok(Some(BrowserOpenSelection {
+                name: name.into(),
+                read: Box::new(move |done| done(Ok(BrowserOpened { bytes, remember: Some(Box::new(move |uid| kept.set(Some(uid)))) }))),
+            })));
+            Ok(())
+        }));
+        let (save_kept, save_disk) = (kept.clone(), disk.clone());
+        app.services.browser_save = Some(crate::services::mock_browser_save(move |uid, save_as, name, bytes, finish| {
+            assert_eq!(name, suggested);
+            if !save_as && save_kept.get() == Some(uid) {
+                save_disk.replace(bytes.as_ref().clone());
+            }
+            finish(written(&name));
+        }));
+
+        app.run("app.openDialog", json!({})).unwrap();
+        crate::web_open::poll(&mut app);
+        let opened = app.session.active().unwrap();
+        assert_eq!(opened.path.as_deref(), in_place.then_some(name));
+        assert_eq!(kept.get(), in_place.then_some(opened.uid));
+        app.run("frame.create", json!({"rect": [36, 36, 156, 102]})).unwrap();
+        app.run("app.save", json!({})).unwrap();
+        super::finish_browser_saves(&mut app, true);
+        assert_eq!(*disk.borrow() != idml, in_place, "opening {name} with the {preference} preference");
+        assert!(!app.has_unsaved_work());
+    }
+}
+
+#[test]
 fn same_named_open_does_not_drop_the_other_tabs_protection_from_a_failed_picker() {
     use crate::{BrowserOpenSelection, BrowserOpened};
     let (mut app, _) = web_app();
@@ -170,6 +218,51 @@ fn browser_page_close_asks_on_every_try_after_an_unconfirmed_save() {
         assert_eq!(page(&mut app, "ui.dialog.confirm", json!({}))["ok"], true);
         assert_eq!(app.session.documents().len(), 1, "the already-answered close does not ask again");
         assert_eq!(app.session.active().unwrap().doc.title, "Other tab");
+    }
+}
+
+#[test]
+fn browser_page_menu_close_without_arguments_also_protects_the_active_tab() {
+    let (mut app, _) = web_app();
+    app.run("file.new", json!({})).unwrap();
+    app.run("frame.create", json!({"rect": [36, 36, 156, 102]})).unwrap();
+    let reply = page(&mut app, "ui.menu.invoke", json!({"command": "file.close"}));
+    assert_eq!(reply["ok"], true, "{reply}");
+    assert_eq!(app.ui.dialog.as_ref().unwrap().id, "closeDocument");
+    assert!(app.has_unsaved_work());
+}
+
+#[test]
+fn browser_page_revert_cannot_replace_an_edited_tab_or_one_with_a_write_pending() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Layout.designcraft");
+    std::fs::write(&path, disk_layout()).unwrap();
+    for (method, params) in [
+        ("command", json!({"command": "file.revert"})),
+        ("engine.execute", json!({"command": "file.revert", "params": {}})),
+        ("ui.menu.invoke", json!({"command": "file.revert"})),
+        ("ui.menu.invoke", json!({"command": "file.revert", "params": {}})),
+    ] {
+        let (mut app, _) = web_app();
+        app.session.execute("file.open", &json!({"path": path})).unwrap();
+        // Even a clean tab must not be replaced while a write is outstanding.
+        app.services.browser_save = Some(crate::services::mock_browser_save(|_, _, _, _, _| {}));
+        app.run("app.save", json!({})).unwrap();
+        assert!(app.web_saves.pending());
+        let doc = app.session.active().unwrap().doc.clone();
+        let reply = page(&mut app, method, params.clone());
+        assert_eq!(reply["ok"], false, "{method}: {reply}");
+        assert!(std::sync::Arc::ptr_eq(&app.session.active().unwrap().doc, &doc));
+
+        // Fresh app with no pending write: the unsaved edit still cannot be replaced.
+        let (mut app, _) = web_app();
+        app.session.execute("file.open", &json!({"path": path})).unwrap();
+        app.run("frame.create", json!({"rect": [36, 36, 156, 102]})).unwrap();
+        let doc = app.session.active().unwrap().doc.clone();
+        let reply = page(&mut app, method, params);
+        assert_eq!(reply["ok"], false, "{method}: {reply}");
+        assert!(std::sync::Arc::ptr_eq(&app.session.active().unwrap().doc, &doc));
+        assert!(app.has_unsaved_work());
     }
 }
 

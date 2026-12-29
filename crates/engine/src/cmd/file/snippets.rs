@@ -1,5 +1,4 @@
 #[cfg(not(target_arch = "wasm32"))]
-#[cfg(not(target_arch = "wasm32"))]
 use super::EngineError;
 use super::bytes::{base64_encode, from_bytes, to_bytes};
 use super::place::read_source;
