@@ -11,14 +11,14 @@ impl DesignApp {
     /// frame and is sent once per tick until a settled UI pass has taken the injected step or
     /// issued the queued capture.
     pub(super) fn request_hidden_paint_for_pending_input(&self, ctx: &egui::Context) {
-        let pending = self.host_order_pending() || !self.queued_shots.is_empty();
-        if !pending || ctx.input(|i| i.viewport().visible()) == Some(true) {
-            return;
-        }
         // The 0.37 web backend ignores `RequestPaintWhileHidden` until the fork carries it. Do not
         // pretend a hidden-tab capture or gesture will run there; the request times out instead.
         #[cfg(not(target_arch = "wasm32"))]
-        ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaintWhileHidden);
+        if (self.host_order_pending() || !self.queued_shots.is_empty()) && ctx.input(|i| i.viewport().visible()) != Some(true) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaintWhileHidden);
+        }
+        #[cfg(target_arch = "wasm32")]
+        let _ = ctx;
     }
 
     /// The framework's root values for this frame, from the app's: the layout direction of the interface language, and

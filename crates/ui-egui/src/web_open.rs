@@ -70,10 +70,9 @@ pub(crate) fn poll(app: &mut DesignApp) {
     }
     if let Some(result) = app.web_open.reading.as_ref().and_then(|(_, answer)| answer.take())
         && let Some((name, _)) = app.web_open.reading.take()
+        && let Err(error) = result.and_then(|opened| install(app, name, opened))
     {
-        if let Err(error) = result.and_then(|opened| install(app, name, opened)) {
-            app.status_error("Open", error);
-        }
+        app.status_error("Open", error);
     }
 }
 

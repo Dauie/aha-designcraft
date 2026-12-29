@@ -467,30 +467,35 @@ fn control_click(app: &mut DesignApp, ctx: &egui::Context, req: &ControlRequest)
     ok(Value::Null)
 }
 
+fn control_command(app: &mut DesignApp, req: &ControlRequest) -> Outcome {
+    let p = &req.params;
+    let s = |k: &str| p.get(k).and_then(Value::as_str);
+    let Some(id) = s("command").or(s("id")) else { return err("missing `command`") };
+    let params = p.get("params").filter(|params| !params.is_null());
+    // With no parameters, invoke acts like a menu pick. Browser Close uses the same
+    // check in DesignApp::run as the other page ways so it can also report a queued close.
+    let web = app.services.is_web();
+    if req.method == "ui.menu.invoke" && params.is_none() && !(web && id == "file.close") {
+        if web && let Some(reason) = menus::unavailable_on_web(id) {
+            return err(reason);
+        }
+        menus::activate(app, id, &Value::Null);
+        ok(json!({"dialog": app.ui.dialog.as_ref().map(|d| d.id.clone())}))
+    } else {
+        let params = params.cloned().unwrap_or_else(|| json!({}));
+        // A key the command's description doesn't name is an error, not a default (#776).
+        match designcraft_engine::check_params(id, &params) {
+            Ok(()) => wrap(app.run(id, params)),
+            Err(e) => err(e.to_string()),
+        }
+    }
+}
+
 fn handle_request(app: &mut DesignApp, ctx: &egui::Context, req: &ControlRequest) -> Outcome {
     let p = &req.params;
     let s = |k: &str| p.get(k).and_then(Value::as_str);
     match req.method.as_str() {
-        "engine.execute" | "ui.menu.invoke" | "command" => {
-            let Some(id) = s("command").or(s("id")) else { return err("missing `command`") };
-            let params = p.get("params").filter(|params| !params.is_null());
-            // With no parameters, invoke acts like a menu pick. Browser Close uses the same
-            // check in DesignApp::run as the other page ways so it can also report a queued close.
-            let web = app.services.is_web();
-            if req.method == "ui.menu.invoke" && params.is_none() && !(web && id == "file.close") {
-                if web && let Some(reason) = menus::unavailable_on_web(id) {
-                    return err(reason);
-                }
-                menus::activate(app, id, &Value::Null);
-                return ok(json!({"dialog": app.ui.dialog.as_ref().map(|d| d.id.clone())}));
-            }
-            let params = params.cloned().unwrap_or_else(|| json!({}));
-            // A key the command's description doesn't name is an error, not a default (#776).
-            if let Err(e) = designcraft_engine::check_params(id, &params) {
-                return err(e.to_string());
-            }
-            wrap(app.run(id, params))
-        }
+        "engine.execute" | "ui.menu.invoke" | "command" => control_command(app, req),
         "engine.commands" => ok(all_commands(app)),
         "document.inspect" => wrap(app.run("document.inspect", json!({}))),
         "ui.inspect" => ok(inspect(app, ctx)),
