@@ -119,11 +119,16 @@ impl DesignApp {
                 *event = egui::Event::PointerGone;
             }
         }
-        use crate::keystrokes::Place;
-        let place = Place::of(ctx);
-        // A Type tool caret types without an egui field, but not while another control takes the keyboard.
-        let place = if place == Place::Keys && crate::canvas::holds_keyboard(self, ctx) && self.session.wants_text() { Place::Field } else { place };
-        self.keystrokes.hand_over(ctx, raw, place);
+        if raw.events.iter().any(|event| matches!(event, egui::Event::Copy | egui::Event::Cut | egui::Event::Paste(_))) {
+            // The browser clipboard event belongs to its live callback, not a later typing step.
+            self.keystrokes.hand_over_clipboard(ctx, raw);
+        } else {
+            use crate::keystrokes::Place;
+            let place = Place::of(ctx);
+            // A Type tool caret types without an egui field, but not while another control takes the keyboard.
+            let place = if place == Place::Keys && crate::canvas::holds_keyboard(self, ctx) && self.session.wants_text() { Place::Field } else { place };
+            self.keystrokes.hand_over(ctx, raw, place);
+        }
         let replay_span = replay.map(|(old_start, events)| {
             // The root pacer kept the handed prefix and queued the fresh host suffix. A child
             // viewport is not paced; put the batch back in its original position there.
