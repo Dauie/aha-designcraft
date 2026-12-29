@@ -119,14 +119,13 @@ impl DesignApp {
                 *event = egui::Event::PointerGone;
             }
         }
-        if raw.events.iter().any(|event| matches!(event, egui::Event::Copy | egui::Event::Cut | egui::Event::Paste(_))) {
-            // The browser clipboard event belongs to its live callback, not a later typing step.
+        use crate::keystrokes::Place;
+        let place = Place::of(ctx);
+        // A Type tool caret types without an egui field, but not while another control takes the keyboard.
+        let place = if place == Place::Keys && crate::canvas::holds_keyboard(self, ctx) && self.session.wants_text() { Place::Field } else { place };
+        if self.keystrokes.clipboard_now(ctx, raw, place) {
             self.keystrokes.hand_over_clipboard(ctx, raw);
         } else {
-            use crate::keystrokes::Place;
-            let place = Place::of(ctx);
-            // A Type tool caret types without an egui field, but not while another control takes the keyboard.
-            let place = if place == Place::Keys && crate::canvas::holds_keyboard(self, ctx) && self.session.wants_text() { Place::Field } else { place };
             self.keystrokes.hand_over(ctx, raw, place);
         }
         let replay_span = replay.map(|(old_start, events)| {
