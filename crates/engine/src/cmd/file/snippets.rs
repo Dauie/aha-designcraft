@@ -1,4 +1,5 @@
 #[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(target_arch = "wasm32"))]
 use super::EngineError;
 use super::bytes::{base64_encode, from_bytes, to_bytes};
 use super::place::read_source;
@@ -21,8 +22,10 @@ pub(super) fn snippet_export(s: &mut Session, p: &Value) -> Result<Value> {
     let d = snippet_doc(s)?;
     let bytes = to_bytes(&d)?;
     match str_param(p, "path") {
+        #[cfg(target_arch = "wasm32")]
+        Some(_) => Err(bad("snippet.export", "Aha Folio can't write a snippet to a disk path in the browser")),
+        #[cfg(not(target_arch = "wasm32"))]
         Some(path) => {
-            #[cfg(not(target_arch = "wasm32"))]
             crate::io::write_file(path, &bytes).map_err(EngineError::Other)?;
             Ok(json!({"path": path, "bytes": bytes.len(), "items": d.spreads.first().map(|s| s.items.len()).unwrap_or(0)}))
         }

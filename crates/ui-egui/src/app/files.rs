@@ -253,7 +253,7 @@ impl DesignApp {
                 app.save_styles(&file_dialogs::with_path(&p, "path", path))
             });
         };
-        let saved = self.run("style.save", json!({"kinds": [kind.id()]}))?;
+        let saved = crate::menus::encode_export(self, "style.save", json!({"kinds": [kind.id()]}))?;
         let bytes = designcraft_engine::cmd::base64_decode(saved["base64"].as_str().unwrap_or_default());
         match self.services.write.as_mut() {
             Some(write) => write(&path, &bytes).map(|_| json!({"path": path, "styles": saved["styles"].clone()})),

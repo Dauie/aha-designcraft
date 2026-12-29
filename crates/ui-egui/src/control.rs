@@ -130,6 +130,9 @@ pub fn all_commands(app: &DesignApp) -> Value {
     for (id, label, sc, params) in crate::menus::UI_COMMANDS {
         v.push(json!({"id": id, "label": label, "shortcut": sc, "params": params, "enabled": crate::menus::enabled(app, id), "ui": true}));
     }
+    if app.services.is_web() {
+        v.retain(|c| c["id"].as_str().is_none_or(|id| menus::unavailable_on_web(id).is_none()));
+    }
     Value::Array(v)
 }
 
@@ -471,6 +474,11 @@ fn handle_request(app: &mut DesignApp, ctx: &egui::Context, req: &ControlRequest
         "ui.menu.invoke" if p.get("params").is_none_or(Value::is_null) => {
             // Exactly like choosing the menu item (commands ending in "…" open their dialog).
             let Some(id) = s("command").or(s("id")) else { return err("missing `command`") };
+            if app.services.is_web()
+                && let Some(reason) = menus::unavailable_on_web(id)
+            {
+                return err(reason);
+            }
             menus::activate(app, id, &Value::Null);
             ok(json!({"dialog": app.ui.dialog.as_ref().map(|d| d.id.clone())}))
         }
@@ -489,6 +497,22 @@ fn handle_request(app: &mut DesignApp, ctx: &egui::Context, req: &ControlRequest
         "ui.inspect" => ok(inspect(app, ctx)),
         "ui.objectStyleWitness" => wrap(object_style_witness::control(ctx, p)),
         "ui.docking" => ok(crate::panel_docking::inspect(app, ctx)),
+        "ui.menu.list" if app.services.is_web() => {
+            let menus: Vec<_> = menus::MENUS
+                .iter()
+                .map(|(label, entries)| {
+                    let shown: Vec<_> = entries
+                        .iter()
+                        .filter(|item| {
+                            let id = item.strip_prefix("ui:").or_else(|| item.strip_prefix("cmd:"));
+                            id.is_none_or(|id| menus::shown(app, id.split('|').next().unwrap_or(id)))
+                        })
+                        .collect();
+                    (label, shown)
+                })
+                .collect();
+            ok(serde_json::to_value(menus).unwrap_or_default())
+        }
         "ui.menu.list" => ok(serde_json::to_value(menus::MENUS).unwrap_or_default()),
         "ui.tool.select" => wrap(app.run("tool.select", json!({"tool": s("tool").unwrap_or("")}))),
         "ui.tool.list" => ok(serde_json::to_value(designcraft_tools::TOOL_GROUPS).unwrap_or_default()),
@@ -749,6 +773,7 @@ fn handle_request(app: &mut DesignApp, ctx: &egui::Context, req: &ControlRequest
         "app.open" => wrap(app.open_scripted(s("path"))),
         "app.save" => wrap(app.run("file.save", json!({"path": s("path")}))),
         "app.export" => wrap(app.run("app.exportPng", p.clone())),
+        "app.quit" if app.services.is_web() => wrap(app.run("app.quit", json!({}))),
         "app.quit" => {
             // Automation must not wait on a prompt: quit without asking about unsaved changes.
             app.quit_without_asking = true;

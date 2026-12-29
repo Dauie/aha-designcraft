@@ -75,6 +75,7 @@ impl DesignApp {
 
     /// Start the background font scan, establish the monotonic timing origin, and initialize document, view, input, screenshot, dialog and control state.
     pub fn new(session: Session, services: Services) -> Self {
+        let web = services.is_web();
         // The font menus and the first file opened need the installed fonts: catalog them now.
         designcraft_fonts::FontDb::global().scan_in_background();
         Self::new_state(session, services)
@@ -198,7 +199,7 @@ impl DesignApp {
             pending_window_commands: vec![],
             native_menu: false,
             native_shortcuts: Default::default(),
-            keymap: crate::keys::new_keymap(craft_keymap::Overrides::new()),
+            keymap: crate::keys::keymap_for_host(crate::keys::platform(), craft_keymap::Overrides::new(), web),
             key_dispatcher: crate::key_dispatch::Dispatcher::new(),
             shortcut_dialog: None,
             shortcut_answers: Default::default(),

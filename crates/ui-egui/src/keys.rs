@@ -228,7 +228,12 @@ pub fn new_keymap(overrides: Overrides) -> Keymap {
 /// The keymap for `platform`: the system's own chords are reserved, so neither a user edit nor an
 /// imported set can take them.
 pub fn keymap_for(platform: Platform, overrides: Overrides) -> Keymap {
-    Keymap::new(catalog().to_vec(), Scopes::new().with_context(TEXT_CONTEXT), platform)
+    keymap_for_host(platform, overrides, cfg!(target_arch = "wasm32"))
+}
+
+pub(crate) fn keymap_for_host(platform: Platform, overrides: Overrides, web: bool) -> Keymap {
+    let commands = catalog().iter().filter(|def| !web || menus::unavailable_on_web(&def.command.id).is_none()).cloned().collect();
+    Keymap::new(commands, Scopes::new().with_context(TEXT_CONTEXT), platform)
         .with_reserved(craft_keymap::reserved::system(platform))
         .with_overrides(overrides)
 }

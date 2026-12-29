@@ -152,3 +152,10 @@ pub struct Services {
     /// The capture a screen colour pick reads; `None` captures the screen through the platform.
     pub screen_capture: Option<ScreenCaptureFn>,
 }
+
+impl Services {
+    /// The browser host, including tests that supply its download service.
+    pub(crate) fn is_web(&self) -> bool {
+        cfg!(target_arch = "wasm32") || self.download.is_some()
+    }
+}

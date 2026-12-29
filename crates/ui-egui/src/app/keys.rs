@@ -10,7 +10,7 @@ impl DesignApp {
             crate::keys::store_in_set(&mut self.ui);
         }
         if self.keymap.platform() != crate::keys::platform() {
-            self.keymap = crate::keys::new_keymap(self.ui.shortcuts.clone());
+            self.keymap = crate::keys::keymap_for_host(crate::keys::platform(), self.ui.shortcuts.clone(), self.services.is_web());
         } else if *self.keymap.overrides() != self.ui.shortcuts {
             self.keymap.set_overrides(self.ui.shortcuts.clone());
         }

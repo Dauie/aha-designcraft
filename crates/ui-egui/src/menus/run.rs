@@ -1,6 +1,6 @@
 use super::export::{
     download_save_copy, export_book_pdf, export_bytes, export_epub, export_idml, export_images, export_pdf, export_pdf_named, export_png,
-    save_document_web, separations_view, web_save_name,
+    save_document_web, separations_view, web_export, web_save_name,
 };
 use super::invoke::guide_spread;
 use super::state::{is_window_control, menu_enabled, window_control_available};
@@ -370,6 +370,18 @@ pub fn run_ui(app: &mut DesignApp, id: &str, p: &Value) -> Option<Result<Value, 
 }
 
 fn run_ui_inner(app: &mut DesignApp, id: &str, p: &Value) -> Option<Result<Value, String>> {
+    if app.services.is_web() {
+        if let Some(reason) = super::unavailable_on_web(id) {
+            app.status(reason);
+            return Some(Err(reason.into()));
+        }
+        if id == "file.print" {
+            return Some(Err("Aha Folio can't print in the browser. Export a PDF and print that.".into()));
+        }
+        if let Some(result) = web_export(app, id, p) {
+            return Some(result);
+        }
+    }
     if id == "app.agentSettings" {
         return Some(agent_settings(app, p));
     }
@@ -543,7 +555,7 @@ fn run_ui_part1(app: &mut DesignApp, id: &str, p: &Value) -> Option<Result<Value
         }
         "file.saveACopy" if app.services.download.is_some() => {
             if !matches!(p.get("embedLinks"), None | Some(Value::Null | Value::Bool(false))) {
-                return Some(Err("Embedding links in Save a Copy needs the desktop app".into()));
+                return Some(Err("Aha Folio can't embed files linked from disk in a browser copy. Use the desktop app.".into()));
             }
             return run_ui(app, "app.saveCopyDialog", p);
         }
@@ -766,7 +778,7 @@ fn run_ui_part2(app: &mut DesignApp, id: &str, p: &Value) -> Option<Result<Value
                     run_ui(app, "app.saveSwatches", &with_path(&p, "path", path)).unwrap_or(Ok(Value::Null))
                 }));
             };
-            let r = match app.run("swatch.save", json!({})) {
+            let r = match super::export::encode_export(app, "swatch.save", json!({})) {
                 Ok(r) => r,
                 Err(e) => return Some(Err(e)),
             };

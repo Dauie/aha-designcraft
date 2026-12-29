@@ -3,13 +3,19 @@ use super::{DesignApp, HashMap, QuitState, Value, json, menus};
 impl DesignApp {
     /// Quit: close the window the way its close button does, so unsaved documents ask first.
     pub fn request_quit(&mut self) {
-        self.quit_requested = true;
+        if !self.services.is_web() {
+            self.quit_requested = true;
+        }
     }
 
     /// Ask about unsaved documents, then about the open book's unsaved changes, without closing any
     /// of them yet. A later Cancel must also keep documents whose earlier answer was Don't Save,
     /// including their history and recovery.
     pub(crate) fn handle_quit(&mut self, ctx: &egui::Context) {
+        // Only the browser can close its tab. Never ask for or apply a desktop Quit answer here.
+        if self.services.is_web() {
+            return;
+        }
         let close_requested = ctx.input(|i| i.viewport().close_requested());
         if self.host_order_pending() {
             if close_requested {

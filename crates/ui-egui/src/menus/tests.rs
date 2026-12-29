@@ -4302,7 +4302,7 @@ fn a_pending_browser_write_blocks_tab_close_even_after_undo_to_clean() {
 }
 
 #[test]
-fn new_open_and_package_do_not_start_while_a_browser_write_is_pending() {
+fn new_and_open_wait_for_a_browser_write_and_package_is_unavailable() {
     use crate::BrowserSaveOutcome::File;
     let answer = std::rc::Rc::new(std::cell::RefCell::new(None));
     let sink = answer.clone();
@@ -4326,7 +4326,7 @@ fn new_open_and_package_do_not_start_while_a_browser_write_is_pending() {
     assert!(new.is_err() && app.ui.dialog.is_none(), "New must not begin while the write is pending");
     assert!(open.is_err() && !opened.get(), "Open must not call the picker while the write is pending");
     for command in ["app.packageDialog", "file.package"] {
-        assert_eq!(app.run(command, json!({})).unwrap_err(), "A save is already in progress");
+        assert!(app.run(command, json!({})).unwrap_err().contains("can't create a package folder in the browser"));
         assert!(app.ui.dialog.is_none(), "{command} did not start packaging");
     }
 
@@ -4334,8 +4334,8 @@ fn new_open_and_package_do_not_start_while_a_browser_write_is_pending() {
     finish(File { name: "Layout.designcraft".into(), suggested_name: None, displaced: None });
     crate::menus::finish_browser_saves(&mut app, false);
     assert!(!app.has_unsaved_work());
-    app.run("app.packageDialog", json!({})).unwrap();
-    assert!(app.ui.dialog.take().is_some(), "Package can open its dialog after the write");
+    assert!(app.run("app.packageDialog", json!({})).unwrap_err().contains("can't create a package folder in the browser"));
+    assert!(app.ui.dialog.is_none(), "Package must not start after the write either");
     app.run("app.openDialog", json!({})).unwrap();
     assert!(opened.get(), "Open can call the picker after the write");
     app.run("app.newDocumentDialog", json!({})).unwrap();

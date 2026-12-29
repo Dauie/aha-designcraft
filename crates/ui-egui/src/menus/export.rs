@@ -122,7 +122,7 @@ fn document_save_bytes(app: &mut DesignApp, format: SaveFormat) -> Result<Vec<u8
         SaveFormat::Idml => "file.exportIdml",
         SaveFormat::Designcraft => "file.serialize",
     };
-    let ser = app.run(command, json!({}))?;
+    let ser = encode_export(app, command, json!({}))?;
     let base64 = ser["base64"].as_str().filter(|data| !data.is_empty()).ok_or("no document bytes")?;
     Ok(designcraft_engine::cmd::base64_decode(base64))
 }
@@ -297,18 +297,16 @@ fn write_image_files(app: &mut DesignApp, p: &Value) -> Result<Value, String> {
 /// The images `cmd` makes, written at `path` (numbered beside it when there are several). The
 /// engine writes them where there is a file system; on the web they come back as bytes and go
 /// through the download writer.
-#[cfg(not(target_arch = "wasm32"))]
 fn write_images(app: &mut DesignApp, cmd: &str, mut params: Value, path: &str) -> Result<Value, String> {
-    params["path"] = json!(path);
-    app.run(cmd, params)
-}
-#[cfg(target_arch = "wasm32")]
-fn write_images(app: &mut DesignApp, cmd: &str, params: Value, path: &str) -> Result<Value, String> {
-    let r = app.run(cmd, params)?;
-    let images = r["images"].as_array().cloned().unwrap_or_default();
+    if !app.services.is_web() {
+        params["path"] = json!(path);
+        return app.run(cmd, params);
+    }
+    let r = encode_export(app, cmd, params)?;
+    let images = r["images"].as_array().filter(|images| !images.is_empty()).ok_or("no images to download")?;
     let numbered = images.len() > 1;
     let mut files = Vec::new();
-    for image in &images {
+    for image in images {
         let pages: Vec<u64> = image["pages"].as_array().map(|a| a.iter().filter_map(Value::as_u64).collect()).unwrap_or_default();
         let label = match (pages.first(), pages.last()) {
             (Some(a), Some(b)) if a != b => format!("{a}-{b}"),
@@ -316,7 +314,7 @@ fn write_images(app: &mut DesignApp, cmd: &str, params: Value, path: &str) -> Re
             _ => String::new(),
         };
         let name = designcraft_engine::cmd::image_file_name(path, &label, numbered);
-        let bytes = designcraft_engine::cmd::base64_decode(image["base64"].as_str().unwrap_or_default());
+        let bytes = decoded_export(image)?;
         let w = app.services.write.as_mut().ok_or("no writer")?;
         w(&name, &bytes)?;
         files.push(json!({"path": name, "page": image["page"], "pages": image["pages"], "bytes": bytes.len()}));
@@ -327,27 +325,17 @@ fn write_images(app: &mut DesignApp, cmd: &str, params: Value, path: &str) -> Re
 /// Export IDML: native paths go through the engine's checked writer; the web
 /// exports bytes through the platform download writer.
 pub(super) fn export_idml(app: &mut DesignApp, p: &Value) -> Result<Value, String> {
+    if app.services.is_web() {
+        return export_bytes(app, p, "idml", "file.exportIdml");
+    }
     let st = app.session.active().ok_or("no document")?;
     let Some(path) = p.get("path").and_then(Value::as_str).map(str::to_string) else {
         let name = format!("{}.idml", st.doc.title);
         return ask_then_export(app, &name, p.clone(), export_idml);
     };
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        let r = app.run("file.exportIdml", json!({"path": path}))?;
-        show_export_warnings(app, &path, &r);
-        Ok(r)
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        let r = app.run("file.exportIdml", json!({}))?;
-        let bytes = designcraft_engine::cmd::base64_decode(r["base64"].as_str().unwrap_or_default());
-        let w = app.services.write.as_mut().ok_or("no writer")?;
-        w(&path, &bytes)?;
-        let out = json!({"path": path, "bytes": bytes.len(), "warnings": r["warnings"].as_array().cloned().unwrap_or_default()});
-        show_export_warnings(app, &path, &out);
-        Ok(out)
-    }
+    let r = app.run("file.exportIdml", with_path(p, "path", path.clone()))?;
+    show_export_warnings(app, &path, &r);
+    Ok(r)
 }
 
 /// Export EPUB / Text: ask for a path (default extension `ext`), run `cmd` without one and write
@@ -379,6 +367,47 @@ pub(crate) fn print_booklet(app: &mut DesignApp, p: &Value, dialog: crate::dialo
     })
 }
 
+/// Browser callers use the same writers as the menu. Encoding alone is not a successful export.
+pub(super) fn web_export(app: &mut DesignApp, id: &str, p: &Value) -> Option<Result<Value, String>> {
+    let ext = match id {
+        "file.exportPdf" => "pdf",
+        "file.printBooklet" if p.get("print").and_then(Value::as_bool) == Some(true) => {
+            return Some(Err("Aha Folio can't print in the browser. Export the booklet as a PDF instead.".into()));
+        }
+        "file.printBooklet" => "pdf",
+        "file.exportIdml" => "idml",
+        "file.exportEpub" | "file.exportFixedEpub" => "epub",
+        "file.exportHtml" => "html",
+        "file.exportPptx" => "pptx",
+        "file.exportXml" => "xml",
+        "file.exportText" => match p.get("format").and_then(Value::as_str) {
+            Some("rtf") => "rtf",
+            _ => "txt",
+        },
+        "snippet.export" | "style.save" => "designcraft",
+        "swatch.save" => "ase",
+        "file.exportPng" | "file.exportJpeg" => {
+            let mut params = p.as_object().cloned().unwrap_or_default();
+            params.insert("format".into(), json!(if id == "file.exportPng" { "png" } else { "jpeg" }));
+            return Some(export_images(app, &Value::Object(params)));
+        }
+        "preset.export" => return crate::presets_dialog::command(app, "app.exportPresets", p),
+        "file.exportBatch" => return Some(crate::export_batch_dialog::export_in_browser(app, p)),
+        _ => return None,
+    };
+    Some(export_bytes(app, p, ext, id))
+}
+
+/// Internal encoder calls deliberately bypass the browser delivery aliases.
+pub(crate) fn encode_export(app: &mut DesignApp, command: &str, params: Value) -> Result<Value, String> {
+    if app.services.is_web() { app.session.execute(command, &params).map_err(|e| e.to_string()) } else { app.run(command, params) }
+}
+
+fn decoded_export(result: &Value) -> Result<Vec<u8>, String> {
+    let base64 = result["base64"].as_str().filter(|s| !s.is_empty()).ok_or("no export bytes")?;
+    Ok(designcraft_engine::cmd::base64_decode(base64))
+}
+
 pub(super) fn export_bytes(app: &mut DesignApp, p: &Value, ext: &str, cmd: &str) -> Result<Value, String> {
     let st = app.session.active().ok_or("no document")?;
     let Some(path) = p.get("path").and_then(Value::as_str).map(str::to_string) else {
@@ -391,17 +420,26 @@ pub(super) fn export_bytes(app: &mut DesignApp, p: &Value, ext: &str, cmd: &str)
         Value::Object(o) => Value::Object(o.iter().filter(|(k, _)| k.as_str() != "path").map(|(k, v)| (k.clone(), v.clone())).collect()),
         _ => json!({}),
     };
-    if cmd == "file.exportText" {
+    if cmd == "file.exportText" && params.get("format").is_none() {
         let txt = craft_file_formats::detect(&path, &[]) == Some(craft_file_formats::Format::PlainText);
         params["format"] = json!(if txt { "txt" } else { "rtf" });
     }
-    let r = app.run(cmd, params)?;
+    let r = encode_export(app, cmd, params)?;
     let bytes = match r["text"].as_str() {
         Some(t) => t.as_bytes().to_vec(),
-        None => designcraft_engine::cmd::base64_decode(r["base64"].as_str().unwrap_or_default()),
+        None => decoded_export(&r)?,
     };
-    let w = app.services.write.as_mut().ok_or("no writer")?;
-    w(&path, &bytes)?;
+    let path = if app.services.is_web() {
+        let name = path.rsplit(['/', '\\']).next().filter(|name| !name.is_empty()).ok_or("no export file name")?;
+        let download = app.services.download.as_mut().ok_or("no download service")?;
+        download(name, &bytes)?;
+        app.status(format!("Download started: {name}"));
+        name.to_owned()
+    } else {
+        let write = app.services.write.as_mut().ok_or("no writer")?;
+        write(&path, &bytes)?;
+        path
+    };
     // `warnings` is always a list, empty when nothing was reported: the engine's export
     // contract pins `"warnings": []` for the page reports, and a format that has no report
     // of its own (text, XML) would otherwise answer `null` — the same thing said two ways.
@@ -559,8 +597,8 @@ pub(super) fn export_pdf_named(app: &mut DesignApp, p: &Value, remember_name: bo
             o.entry("flatten").or_insert(json!(app.ui.flattener));
         }
     }
-    let r = app.run("file.exportPdf", params)?;
-    let bytes = designcraft_engine::cmd::base64_decode(r["base64"].as_str().unwrap_or_default());
+    let r = encode_export(app, "file.exportPdf", params)?;
+    let bytes = decoded_export(&r)?;
     let w = app.services.write.as_mut().ok_or("no writer")?;
     w(&path, &bytes)?;
     // The name this export wrote under is the one the document's next export proposes (#2712); a

@@ -37,6 +37,12 @@ pub fn activate(app: &mut DesignApp, id: &str, params: &Value) {
 }
 
 fn activate_inner(app: &mut DesignApp, id: &str, params: &Value) {
+    if app.services.is_web()
+        && let Some(reason) = super::unavailable_on_web(id)
+    {
+        app.status(reason);
+        return;
+    }
     // Object › Effects › Drop Shadow… (and its shortcut): the Effects dialog on that page.
     if params.is_null()
         && let Some(page) = crate::effects_dialog::page_of_command(id)
@@ -75,7 +81,7 @@ fn activate_inner(app: &mut DesignApp, id: &str, params: &Value) {
     }
     if params.is_null() && id == "file.print" {
         // The browser gives no printer: said at once, not after the dialog was filled in.
-        if cfg!(target_arch = "wasm32") {
+        if app.services.is_web() {
             app.status("The web edition can't print. Export a PDF and print that.");
             return;
         }

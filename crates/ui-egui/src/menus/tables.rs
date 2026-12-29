@@ -45,7 +45,9 @@ pub const MENUS: &[(&str, &[&str])] = &[
             "cmd:layout.documentSetup",
             "cmd:layout.adjust",
             "cmd:file.info",
+            #[cfg(not(target_arch = "wasm32"))]
             "-",
+            #[cfg(not(target_arch = "wasm32"))]
             "ui:app.quit",
         ],
     ),

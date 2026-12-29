@@ -29,7 +29,7 @@ use context::{
 };
 pub use context::{ContextMenu, ContextPlace, context_menu};
 pub(crate) use export::{BrowserSave, finish_browser_saves};
-pub(crate) use export::{export_epub, export_images, export_pdf, image_labels, print_booklet};
+pub(crate) use export::{encode_export, export_epub, export_images, export_pdf, image_labels, print_booklet};
 pub use invoke::{activate, activate_native, close_document};
 #[cfg(not(target_arch = "wasm32"))]
 pub use keys::paste_chord_command;
@@ -55,6 +55,7 @@ pub use tree::{
     APPEARANCE, AppMenuItem, MAC_APP_MENU, OPEN_RECENT, all_menu_items, appearance_items, has_shown_item, menu_key, menu_tree, native_label,
     native_menu_tree, recent_items, recent_label,
 };
+pub(crate) use ui_commands::unavailable_on_web;
 pub use ui_commands::{CJK_ONLY, UI_COMMANDS, shown, ui_label};
 
 /// A menu entry, shared by the in-window menu bar and the native macOS menu.
@@ -76,6 +77,8 @@ fn cmd_item(id: &str, params: Value) -> Item {
     Item::Cmd { label, id: id.to_string(), params, shortcut }
 }
 
+#[cfg(test)]
+mod browser_command_tests;
 #[cfg(test)]
 mod save_format_tests;
 #[cfg(not(target_arch = "wasm32"))]

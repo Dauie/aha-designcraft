@@ -663,19 +663,29 @@ fn export_files(app: &mut DesignApp, d: &Dialog, job: ExportJob, dir: Option<Str
         }
     };
     let files = r["files"].as_array().cloned().unwrap_or_default();
-    if dir.is_none() {
-        // No folders on the web: each file downloads as "Folder - Name.ext".
-        let download = app.services.download.as_mut().ok_or("no download")?;
-        for f in &files {
-            let (Some(path), Some(b64)) = (f["path"].as_str(), f["base64"].as_str()) else { continue };
-            download(&path.replace('/', " - "), &designcraft_engine::cmd::base64_decode(b64))?;
-        }
-    }
     let done = crate::i18n::tr(&app.ui.language, "Exported {n} files").replace("{n}", &files.len().to_string());
     app.ui.status = done.clone();
     // Each warning already names its file; the count stays in front of them.
     app.show_warnings("Export Warnings", &done, &r);
     Ok(r)
+}
+
+/// Export Layouts and Versions downloads the batch rather than only returning the encoded data.
+/// A dry run explicitly requests a plan; it doesn't download anything.
+pub(crate) fn export_in_browser(app: &mut DesignApp, params: &Value) -> Result<Value, String> {
+    if params.get("dir").is_some_and(|dir| !dir.is_null()) {
+        return Err("Aha Folio can't write to a folder in the browser. Omit `dir` to download the files.".into());
+    }
+    let result = app.session.execute("file.exportBatch", params).map_err(|e| e.to_string())?;
+    if params.get("dryRun").and_then(Value::as_bool) != Some(true) {
+        let download = app.services.download.as_mut().ok_or("no download service")?;
+        for file in result["files"].as_array().ok_or("no export files")? {
+            let name = file["path"].as_str().ok_or("no export file name")?.replace('/', " - ");
+            let bytes = file["base64"].as_str().filter(|b| !b.is_empty()).ok_or("no export bytes")?;
+            download(&name, &designcraft_engine::cmd::base64_decode(bytes))?;
+        }
+    }
+    Ok(result)
 }
 
 #[cfg(test)]
@@ -789,9 +799,14 @@ mod tests {
         }));
         open(&mut app, Some(vec!["Print".into()]), None);
         crate::dialogs::confirm(&mut app).unwrap();
-        let names = written.lock().unwrap().clone();
+        let names = std::mem::take(&mut *written.lock().unwrap());
         assert_eq!(names.len(), 1 + 1 + 2);
         assert!(names.contains(&"PDF Screen - Mag - Print.pdf".to_string()), "{names:?}");
+        let job = app.ui.export_batch.clone().unwrap();
+        app.run("file.exportBatch", json!({"job": job, "dryRun": true})).unwrap();
+        assert!(written.lock().unwrap().is_empty(), "a requested plan doesn't download");
+        app.run("file.exportBatch", json!({"job": job})).unwrap();
+        assert_eq!(*written.lock().unwrap(), names, "direct Export downloads the same files as the dialog");
     }
 
     #[test]
