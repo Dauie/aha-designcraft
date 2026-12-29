@@ -462,25 +462,48 @@ mod clipboard_handoff_tests {
     use egui::{Event, Key, Modifiers, PointerButton};
 
     #[test]
-    fn clipboard_and_click_keys_keep_their_hook_batches() {
-        let right = |pressed, modifiers| Event::Key { key: Key::ArrowRight, physical_key: Some(Key::ArrowRight), pressed, repeat: false, modifiers };
+    fn clipboard_waits_for_typed_selection_but_click_and_arrow_share_a_frame() {
+        let key = |key, pressed, modifiers| Event::Key { key, physical_key: Some(key), pressed, repeat: false, modifiers };
         let at = egui::pos2(150.0, 250.0);
         let primary = |pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
-        let clipboard = vec![
-            Event::Text("a".into()),
-            Event::ModifiersChanged(Modifiers::SHIFT),
-            right(true, Modifiers::SHIFT),
-            right(false, Modifiers::SHIFT),
-            Event::ModifiersChanged(Modifiers::NONE),
-            Event::Cut,
-        ];
-        let click_arrow = vec![Event::PointerMoved(at), primary(true), primary(false), right(true, Modifiers::NONE), right(false, Modifiers::NONE)];
-        for (case, events) in [("live cut", clipboard), ("click then arrow", click_arrow)] {
+        let right = |pressed| key(Key::ArrowRight, pressed, Modifiers::NONE);
+        let click_arrow = vec![Event::PointerMoved(at), primary(true), primary(false), right(true), right(false)];
+        let ctx = crate::test_window::context();
+        let mut app = crate::DesignApp::new(crate::Session::new(), crate::Services::default());
+        let mut raw = egui::RawInput { events: click_arrow.clone(), ..Default::default() };
+        app.raw_input_hook(&ctx, &mut raw);
+        assert_eq!(raw.events, click_arrow, "click and ArrowRight stay together");
+
+        for (shortcut, event) in [(Key::C, Event::Copy), (Key::X, Event::Cut)] {
             let ctx = crate::test_window::context();
             let mut app = crate::DesignApp::new(crate::Session::new(), crate::Services::default());
+            let select = key(Key::Home, true, Modifiers::SHIFT);
+            let command = key(shortcut, true, Modifiers::CTRL);
+            let letter = Event::Text("a".into());
+            let events = vec![
+                letter.clone(),
+                Event::ModifiersChanged(Modifiers::SHIFT),
+                select.clone(),
+                key(Key::Home, false, Modifiers::SHIFT),
+                Event::ModifiersChanged(Modifiers::NONE),
+                Event::ModifiersChanged(Modifiers::CTRL),
+                command.clone(),
+                event.clone(),
+                key(shortcut, false, Modifiers::CTRL),
+                Event::ModifiersChanged(Modifiers::NONE),
+            ];
             let mut raw = egui::RawInput { events: events.clone(), ..Default::default() };
-            app.raw_input_hook(&ctx, &mut raw);
-            assert_eq!(raw.events, events, "{case}: all events reach this very frame in order");
+            let mut frames = Vec::new();
+            for _ in 0..8 {
+                app.raw_input_hook(&ctx, &mut raw);
+                frames.push(raw.events.clone());
+                ctx.run_ui(raw, |_| {}).textures_delta.clear();
+                raw = egui::RawInput::default();
+            }
+            let frame_of = |e| frames.iter().position(|f| f.contains(e)).unwrap();
+            assert!(frame_of(&letter) < frame_of(&select) && frame_of(&select) < frame_of(&event), "{event:?}: selection needs a frame before clipboard");
+            assert_eq!(frame_of(&command), frame_of(&event));
+            assert_eq!(frames.concat(), events);
         }
     }
 }

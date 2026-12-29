@@ -2,7 +2,7 @@
 //!
 //! The seeded checks exercise pacing, not changes to native input semantics. Named exceptions:
 //! `a_physical_hold_survives_two_idle_frames_but_pacing_does_not` keeps hold state;
-//! The non-text and clipboard controls pin the original co-batches;
+//! The text-free controls pin the original co-batches;
 //! `a_waiting_shortcut_is_released_with_its_cmd_key` covers the intentional synthetic release.
 use super::*;
 use egui::{Context, Id, Modifiers, RawInput, TextEdit};
@@ -192,33 +192,176 @@ fn a_canvas_space_starts_no_frame_of_its_own_when_it_leads_typed_text() {
     }
 }
 
+// The small standalone runner compiles these tests against both revisions. Without the new
+// inherent method this fallback is exactly the old raw-input hook's routing condition.
+trait OldClipboardRoute {
+    fn clipboard_now(&self, ctx: &Context, raw: &RawInput, place: Place) -> bool;
+}
+
+impl OldClipboardRoute for Keystrokes {
+    fn clipboard_now(&self, _ctx: &Context, raw: &RawInput, _place: Place) -> bool {
+        raw.events.iter().any(|e| matches!(e, Event::Copy | Event::Cut | Event::Paste(_)))
+    }
+}
+
+fn clip_key(k: Key, clipboard: Event) -> Vec<Event> {
+    let mut batch = chord(k);
+    batch.insert(2, clipboard);
+    batch
+}
+
+fn handoff(ctx: &Context, keys: &mut Keystrokes, raw: &mut RawInput, place: Place) {
+    if keys.clipboard_now(ctx, raw, place) {
+        keys.hand_over_clipboard(ctx, raw);
+    } else {
+        keys.hand_over(ctx, raw, place);
+    }
+}
+
+fn gather(ctx: &Context, keys: &mut Keystrokes, events: Vec<Event>, place: Place) -> Vec<Vec<Event>> {
+    let mut raw = RawInput { events, ..Default::default() };
+    let mut frames = Vec::new();
+    for _ in 0..12 {
+        handoff(ctx, keys, &mut raw, place);
+        frames.push(raw.events.clone());
+        ctx.run_ui(raw, |_| {}).textures_delta.clear();
+        if keys.waiting.is_empty() {
+            return frames;
+        }
+        raw = RawInput::default();
+    }
+    panic!("input did not drain: {frames:?}");
+}
+
 #[test]
-fn clipboard_flushes_text_shift_arrow_and_cut_together_in_callback_order() {
+fn copy_and_cut_follow_the_frame_that_selected_the_waiting_letters() {
+    // The field's adapter reads selection before the widget processes this frame's editing keys.
+    // The previous co-batch therefore used a collapsed selection, even though all letters arrived.
     let letters = typed("ax", true).concat();
-    let tail = [shifted(Key::ArrowRight), vec![Event::Cut]].concat();
-    for waiting in [false, true] {
+    let select = shifted(Key::Home);
+    for (k, event) in [(Key::C, Event::Copy), (Key::X, Event::Cut)] {
+        let action = clip_key(k, event.clone());
+        for from_queue in [false, true] {
+            let ctx = Context::default();
+            let mut keys = Keystrokes::default();
+            if from_queue {
+                let tab = press(Key::Tab);
+                let mut raw = RawInput { events: [tab.clone(), letters.clone()].concat(), ..Default::default() };
+                keys.hand_over(&ctx, &mut raw, Place::Keys);
+                assert_eq!(raw.events, tab);
+                ctx.run_ui(raw, |_| {}).textures_delta.clear();
+            }
+            let incoming = if from_queue { vec![] } else { letters.clone() };
+            let frames = gather(&ctx, &mut keys, [incoming, select.clone(), action.clone()].concat(), Place::Field);
+            let text_at = frames.iter().position(|f| f.contains(&text("a"))).unwrap();
+            let select_at = frames.iter().position(|f| f.contains(&key(Key::Home, true, Modifiers::SHIFT))).unwrap();
+            let clipboard_at = frames.iter().position(|f| f.contains(&event)).unwrap();
+            assert!(text_at < select_at && select_at < clipboard_at, "{event:?}, queued: {from_queue}: selection needs a frame before clipboard: {frames:?}");
+            assert!(frames[clipboard_at].contains(&key(k, true, Modifiers::CTRL)), "physical shortcut and clipboard event share their frame");
+            assert_eq!(frames.concat(), [letters.clone(), select.clone(), action.clone()].concat());
+        }
+    }
+}
+
+#[test]
+fn clipboard_follows_actual_text_not_the_presence_of_a_queue() {
+    let action = clip_key(Key::C, Event::Copy);
+    for (place, input, waits) in [
+        (Place::Field, text(" "), true),
+        (Place::Entry, text(" "), true),
+        (Place::Cells, text(" "), true),
+        (Place::Keys, text(" "), false),
+        (Place::Field, preedit("ri"), true),
+        (Place::Field, commit("日"), true),
+        (Place::Field, preedit(""), false),
+        (Place::Field, Event::Ime(ImeEvent::Enabled), false),
+    ] {
+        let ctx = Context::default();
+        for from_queue in [false, true] {
+            let mut keys = Keystrokes::default();
+            if from_queue {
+                // Same-pass arrivals are truly queued, but have not been handed over.
+                let mut raw = RawInput::default();
+                keys.hand_over(&ctx, &mut raw, place);
+                raw.events.push(input.clone());
+                keys.hand_over(&ctx, &mut raw, place);
+                assert!(raw.events.is_empty());
+            }
+            let prefix = if from_queue { vec![] } else { vec![input.clone()] };
+            let raw = RawInput { events: [prefix, action.clone()].concat(), ..Default::default() };
+            assert_eq!(keys.clipboard_now(&ctx, &raw, place), !waits, "{input:?} in {place:?}, queued: {from_queue}");
+        }
+    }
+    let ctx = Context::default();
+    for queued in [click(), shifted(Key::Home), chord(Key::A)] {
+        let mut keys = Keystrokes::default();
+        let mut raw = RawInput::default();
+        keys.hand_over(&ctx, &mut raw, Place::Field);
+        raw.events = queued.clone();
+        keys.hand_over(&ctx, &mut raw, Place::Field);
+        raw.events = action.clone();
+        handoff(&ctx, &mut keys, &mut raw, Place::Field);
+        assert_eq!(raw.events, [queued, action.clone()].concat());
+    }
+}
+
+#[test]
+fn copy_without_earlier_waiting_letters_keeps_the_live_frame() {
+    let action = clip_key(Key::C, Event::Copy);
+    for (before, after) in [(vec![], vec![]), (shifted(Key::Home), vec![]), (click(), vec![]), (vec![], typed("ax", true).concat())] {
         let ctx = Context::default();
         let mut keys = Keystrokes::default();
-        let mut delivered = Vec::new();
-        let mut incoming = letters.clone();
-        if waiting {
-            let tab = press(Key::Tab);
-            let mut raw = RawInput { events: [tab.clone(), letters.clone()].concat(), ..Default::default() };
-            keys.hand_over(&ctx, &mut raw, Place::Keys);
-            assert_eq!(raw.events, tab);
-            assert!(!keys.waiting.is_empty());
-            delivered.extend(raw.events.iter().cloned());
-            ctx.run_ui(raw, |_| {}).textures_delta.clear();
-            incoming.clear();
-        }
-        let mut raw = RawInput { events: [incoming, tail.clone()].concat(), ..Default::default() };
-        keys.hand_over_clipboard(&ctx, &mut raw);
-        assert_eq!(raw.events, [letters.clone(), tail.clone()].concat(), "waiting prefix: {waiting}");
-        assert!(keys.waiting.is_empty());
-        delivered.extend(raw.events);
-        let prefix = if waiting { press(Key::Tab) } else { Vec::new() };
-        assert_eq!(delivered, [prefix, letters.clone(), tail.clone()].concat());
+        let previous = RawInput { events: vec![text("z")], ..Default::default() };
+        assert_eq!(gather(&ctx, &mut keys, previous.events, Place::Field), [vec![text("z")]]);
+        let events = [before, action.clone(), after].concat();
+        assert_eq!(gather(&ctx, &mut keys, events.clone(), Place::Field), [events]);
     }
+}
+
+#[test]
+fn paste_keeps_the_live_frame_even_with_waiting_text() {
+    let ctx = Context::default();
+    for paste in [Event::Paste("ink".into()), Event::PasteImage(egui::ColorImage::filled([1, 1], egui::Color32::WHITE).into())] {
+        let mut keys = Keystrokes::default();
+        let letters = vec![text("a")];
+        let mut raw = RawInput::default();
+        keys.hand_over(&ctx, &mut raw, Place::Field);
+        raw.events = letters.clone();
+        keys.hand_over(&ctx, &mut raw, Place::Field);
+        let cut = clip_key(Key::X, Event::Cut);
+        let paste = clip_key(Key::V, paste);
+        raw.events = [cut.clone(), paste.clone()].concat();
+        // A normal paste is the old route too; the pasting callback takes precedence over Cut.
+        assert_eq!(OldClipboardRoute::clipboard_now(&keys, &ctx, &raw, Place::Field), true);
+        handoff(&ctx, &mut keys, &mut raw, Place::Field);
+        assert_eq!(raw.events, [letters, cut, paste].concat());
+    }
+    let mut keys = Keystrokes::default();
+    let image = Event::PasteImage(egui::ColorImage::filled([1, 1], egui::Color32::WHITE).into());
+    let events = [vec![text("a")], clip_key(Key::V, image)].concat();
+    assert_eq!(gather(&ctx, &mut keys, events.clone(), Place::Field), [events]);
+}
+
+#[test]
+fn clipboard_ignores_only_a_reoffered_same_pass_prefix() {
+    let ctx = Context::default();
+    let mut keys = Keystrokes::default();
+    let letters = vec![text("a")];
+    let mut raw = RawInput { events: letters.clone(), ..Default::default() };
+    keys.hand_over(&ctx, &mut raw, Place::Field);
+    let cut = clip_key(Key::X, Event::Cut);
+    raw.events.extend(cut.clone());
+    assert!(keys.clipboard_now(&ctx, &raw, Place::Field), "the reoffered prefix was already handed over");
+    handoff(&ctx, &mut keys, &mut raw, Place::Field);
+    assert_eq!(raw.events, [letters.clone(), cut.clone()].concat());
+    ctx.run_ui(raw, |_| {}).textures_delta.clear();
+
+    let mut raw = RawInput { events: letters.clone(), ..Default::default() };
+    keys.hand_over(&ctx, &mut raw, Place::Field);
+    ctx.run_ui(raw, |_| {}).textures_delta.clear();
+    // The next completed pass invalidates the receipt, even if the new batch starts the same.
+    let raw = RawInput { events: [letters, cut].concat(), ..Default::default() };
+    assert!(!keys.clipboard_now(&ctx, &raw, Place::Field), "new text equal to the earlier prefix still waits");
 }
 
 #[test]
