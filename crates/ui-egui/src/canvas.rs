@@ -252,6 +252,15 @@ fn key_target(viewport: egui::ViewportId) -> egui::Id {
 /// Where the canvas of a pane was drawn the pass before: its response id, to tell whether it holds egui focus.
 const CANVAS_LAST: &str = "canvas_last_response";
 
+/// Whether the canvas, rather than a modal, panel or another control, holds the keyboard.
+pub(crate) fn holds_keyboard(app: &DesignApp, ctx: &egui::Context) -> bool {
+    let last = egui::Id::unique(CANVAS_LAST).with(app.focus_pane);
+    app.ui.screen_mode != ScreenMode::Presentation
+        && !input::modal_open(app)
+        && !input::context_menu_open(ctx)
+        && ctx.data(|data| data.get_temp::<egui::Id>(last)).is_some_and(|id| ctx.memory(|m| m.has_focus(id)))
+}
+
 /// The canvas is the window's default key target, as the page is in InDesign: with nothing else holding egui focus at the
 /// end of the pass, the canvas takes it. The craft UI runtime's key stage leaves Escape, Tab and the clipboard events in
 /// egui's input while egui focus is on an app widget (`FocusedRecord::foreign`), but strips them for the framework when

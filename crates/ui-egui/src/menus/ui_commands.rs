@@ -4,9 +4,33 @@ use super::DesignApp;
 /// [`crate::cjk_features`]. The commands still run from scripts, the control channel and MCP.
 pub const CJK_ONLY: &[&str] = &["type.tateChuYoko", "app.rubyDialog", "type.kenten", "type.warichu"];
 
+/// Commands that cannot do what their name promises in the browser. Use the same reason
+/// for a direct invocation and the same exclusion for menus, search and shortcut assignment.
+pub(crate) fn unavailable_on_web(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "app.quit" | "window.close" => "Aha Folio can't close the browser tab. Use the browser's tab controls.",
+        "app.packageDialog" | "file.package" => {
+            "Aha Folio can't create a package folder in the browser. Use the desktop app to package this document."
+        }
+        "book.save" | "book.saveAs" | "app.exportBookPdf" | "book.exportPdf" => {
+            "Aha Folio can't save or export a Book in the browser. Use the desktop app."
+        }
+        "file.revert" => "Revert isn't available in the web edition of Aha Folio.",
+        "links.copyTo" => "Aha Folio can't copy linked files to a folder in the browser. Use the desktop app.",
+        "file.recovery.save" => "Aha Folio can't save recovery files to a folder in the browser.",
+        "help.discord" | "help.website" | "help.appPage" | "help.app" | "help.issues" | "help.checkForUpdates" => {
+            "This command isn't available in the web edition of Aha Folio."
+        }
+        _ => return None,
+    })
+}
+
 /// Whether command `id` has a menu item or Quick Apply entry in the current interface (CJK-only
 /// ones need [`crate::cjk_features`]).
 pub fn shown(app: &DesignApp, id: &str) -> bool {
+    if app.services.is_web() && unavailable_on_web(id).is_some() {
+        return false;
+    }
     // Only a browser needs the package handed over: the desktop app looks beside the file.
     if id == "app.openPackageFolder" {
         return app.services.pick_folder.is_some();
@@ -23,7 +47,7 @@ pub const UI_COMMANDS: &[(&str, &str, Option<&str>, &str)] = &[
         "app.openPackageFolder",
         "Open Package Folder…",
         None,
-        "{} — in a browser: choose a package folder (a document with its Document Fonts folder, as File › Package writes it) and open its document with those fonts (file.openPackage). A zipped package opens with Open…",
+        "{} — in a browser: open a package folder made by the desktop app, with its Document Fonts (file.openPackage). A zipped package opens with Open…",
     ),
     ("app.openRecent", "Open Recent File", None, "{index} — file.openRecent, with an alert when the file can't be opened"),
     (
@@ -35,8 +59,9 @@ pub const UI_COMMANDS: &[(&str, &str, Option<&str>, &str)] = &[
     ("app.contactSheetDialog", "Place Contact Sheet…", None, "{} — place the images loaded in the place cursor on new pages"),
     ("app.saveDialog", "Save As…", Some("Cmd+Shift+S"), "{path?} — without a path, choose where in a dialog"),
     ("app.save", "Save", Some("Cmd+S"), "{}"),
-    ("app.quit", "Quit DesignCraft", Some("Cmd+Q"), "{} — close the window; each document with unsaved changes asks first"),
-    ("app.saveCopyDialog", "Save a Copy…", Some("Cmd+Alt+S"), "{path?} — choose where to write a copy (the document stays as it is)"),
+    #[cfg(not(target_arch = "wasm32"))]
+    ("app.quit", "Quit Aha Folio", Some("Cmd+Q"), "{} — close the window; each document with unsaved changes asks first"),
+    ("app.saveCopyDialog", "Save a Copy…", Some("Cmd+Alt+S"), "{path?} — write a copy without changing the document; the web edition downloads it"),
     ("app.loadSwatches", "Load Swatches…", None, "{path?} — pick a swatch exchange (.ase) file"),
     (
         "app.loadParagraphStyles",
@@ -659,18 +684,24 @@ pub const UI_COMMANDS: &[(&str, &str, Option<&str>, &str)] = &[
         "{on?: bool, at?: [x, y] (points from the canvas's top-left)} — the Contextual Task Bar stays where it is (or at `at`) instead of following the selection; with neither, toggles",
     ),
     ("window.taskBarReset", "Reset Bar Position", None, "{} — the Contextual Task Bar follows the selection again, under it"),
+    #[cfg(not(target_arch = "wasm32"))]
     ("help.discord", "Join the ArtCraft Discord…", None, "{} — opens https://discord.gg/artcraft in the browser"),
+    #[cfg(not(target_arch = "wasm32"))]
     ("help.appPage", "DesignCraft Website…", None, "{} — opens https://getartcraft.com/apps/designcraft"),
-    ("help.github", "DesignCraft on GitHub…", None, "{} — opens https://github.com/storytold/designcraft"),
+    ("help.github", "Upstream DesignCraft source…", None, "{} — opens https://github.com/storytold/designcraft"),
+    #[cfg(not(target_arch = "wasm32"))]
     ("help.issues", "Report an Issue…", None, "{} — opens the GitHub issue tracker"),
+    #[cfg(not(target_arch = "wasm32"))]
     ("help.website", "ArtCraft Website…", None, "{} — opens https://getartcraft.com"),
+    #[cfg(not(target_arch = "wasm32"))]
     ("help.app", "ArtCraft App Page…", None, "{app} — opens https://getartcraft.com/apps/{app} (e.g. photocraft)"),
     (
         "help.about",
-        "About DesignCraft",
+        "About Aha Folio",
         None,
-        "{open?: true, tab?: \"about\"|\"contributors\"|\"models\"} — the About window: splash with community links, contributor and model credits (open: false closes it)",
+        "{open?: true, tab?: \"about\"|\"contributors\"|\"models\"} — the About window, with upstream source, contributor and model credits (open: false closes it)",
     ),
+    #[cfg(not(target_arch = "wasm32"))]
     ("help.checkForUpdates", "Check for Updates…", None, "{} — checks for newer releases and offers to update"),
     (
         "window.preferences",

@@ -34,6 +34,7 @@ mod icon_data;
 pub mod icons;
 mod ink_manager;
 pub mod keys;
+pub mod keystrokes;
 #[cfg(not(target_arch = "wasm32"))]
 mod links_worker;
 pub mod list_select;
@@ -60,6 +61,8 @@ pub mod story_editor;
 pub mod taskbar;
 pub mod theme;
 pub mod toolbar;
+// Aha Store updates the web edition: it has no update check and no window about one.
+#[cfg(not(target_arch = "wasm32"))]
 pub mod updates_ui;
 pub mod widgets;
 pub mod windowing;
@@ -95,7 +98,16 @@ mod framework_transform;
 mod framework_transform_tests;
 mod key_dispatch;
 mod key_names;
+// The shared module also has wasm-only internals. Native builds use its request queue.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+#[doc(hidden)]
+pub mod browser_write_queue;
 mod services;
+mod web_open;
+mod web_save;
+pub use web_open::{BrowserOpenFn, BrowserOpenSelection, BrowserOpened};
+#[doc(hidden)]
+pub use web_save::{BROWSER_DOCUMENT_MAX_BYTES, browser_document_rules};
 mod state;
 
 #[cfg(test)]
@@ -104,8 +116,9 @@ pub use app::opens_as_document;
 pub use clock::now_ms;
 pub use key_names::{drop_key_name_text, is_key_name};
 pub use services::{
-    CLIPBOARD_WAIT, ClipboardFn, ClipboardImage, ClipboardImageFn, ClipboardObjectsFn, ClipboardOwnFn, ClipboardSvgFn, ClipboardWriteFn, DownloadFn,
-    Inbox, OpenAsyncFn, PointerFn, ReadFn, ScreenCaptureFn, Services, WindowFrameFn, WriteFn,
+    BrowserSaveFn, BrowserSaveOutcome, BrowserWriteFn, CLIPBOARD_WAIT, ClipboardFn, ClipboardImage, ClipboardImageFn, ClipboardObjectsFn,
+    ClipboardOwnFn, ClipboardSvgFn, ClipboardWriteFn, DownloadFn, Inbox, OpenAsyncFn, PointerFn, ReadFn, ScreenCaptureFn, Services, WindowFrameFn,
+    WriteFn,
 };
 pub use state::{
     CanvasCache, ControlBarDock, HiddenPanels, ImportRequest, ImportedFile, PdfExportSettings, Perf, PresentationBackground, PropertiesMore,
@@ -139,6 +152,14 @@ struct InputGeneration {
     document: u64,
     dialog: Option<egui::Id>,
     focus: Option<egui::Id>,
+}
+
+/// Where the pending synthetic batch was appended, after the host events in `prefix`.
+struct InjectedReplay {
+    viewport: egui::ViewportId,
+    pass: u64,
+    start: usize,
+    prefix: Vec<egui::Event>,
 }
 
 /// One native file drop captured from the raw input. The generation travelled with it so a
@@ -316,9 +337,10 @@ pub struct DesignApp {
     screenshot_epoch: u64,
     /// A synthetic input step was injected and has not yet reached a settled UI pass.
     synthetic_injected: bool,
-    /// The exact events of that batch, so a generation change can remove them from the host's
-    /// pending raw input before they reach a UI pass.
+    /// The original batch for a font-gated retry and clipboard provenance.
     injected_events: Vec<egui::Event>,
+    /// Exact span and enclosing prefix of the batch still in the host's input buffer.
+    injected_replay: Option<InjectedReplay>,
     /// The batch came from the control channel (private clipboard and provenance).
     injected_private: bool,
     /// What the document, dialog and focus were when that batch was injected.
@@ -406,6 +428,8 @@ pub struct DesignApp {
     pub(crate) input_source: Option<String>,
     /// The system IME must drop its marked text (see [`Self::take_ime_discard`]).
     pub(crate) ime_discard: bool,
+    /// Hands the keys of a slow frame over in steps ([`keystrokes`]).
+    pub(crate) keystrokes: keystrokes::Keystrokes,
     /// The canvas asked for the system IME in the last frame (the web build's text input has the
     /// keyboard then).
     pub(crate) canvas_ime: bool,
@@ -436,6 +460,8 @@ pub struct DesignApp {
     /// A save asked for while the open-time checks of the document's linked files run: it runs
     /// once they are done, so the first save already writes the links they confirm.
     pub(crate) waiting_save: Option<WaitingSave>,
+    pub(crate) web_saves: web_save::State,
+    pub(crate) web_open: web_open::State,
     /// Document files being read on worker threads, in the order they were asked for.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) opening: Vec<app::opening::Opening>,
@@ -451,6 +477,7 @@ pub struct DesignApp {
     /// The Opacity pilot field's Tab stops from the last pass, as the framework recorded them (index, rect):
     /// the geometry a test needs to say whether the keyboard landed on the component or beside it.
     pub(crate) framework_opacity_component_stops: Vec<(usize, egui::Rect)>,
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) updates_rt: updates_ui::Runtime,
     /// What the Data Merge panel's last command reported (a refusal or warnings), shown in the panel.
     pub(crate) data_merge_notice: Option<panels::datamerge::Notice>,

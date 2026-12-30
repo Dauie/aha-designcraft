@@ -38,7 +38,8 @@ pub const PROPHOTO_RGB: &str = "ProPhoto RGB";
 /// CMYK working space.
 pub const COATED_FOGRA39: &str = craft_cms::builtin::COATED_FOGRA39_DESCRIPTION;
 /// Our parametric press model (see [`generic`]). Not an Adobe/ECI profile.
-pub const GENERIC_CMYK: &str = "DesignCraft Generic CMYK (SWOP-like)";
+pub const GENERIC_CMYK: &str = "Generic CMYK (SWOP-like)";
+const LEGACY_GENERIC_CMYK: &str = "DesignCraft Generic CMYK (SWOP-like)";
 /// Profile-free CMYK (`rgb = (1−c)(1−k)` …): uncalibrated, kept for legacy numbers.
 pub const DEVICE_CMYK: &str = "Device CMYK (uncalibrated)";
 
@@ -191,7 +192,11 @@ impl ColorSettings {
         let d = Self::default();
         Self {
             rgb: if rgb_space(&self.rgb).is_ok() { self.rgb.clone() } else { d.rgb },
-            cmyk: if cmyk_space(&self.cmyk).is_ok() { self.cmyk.clone() } else { d.cmyk },
+            cmyk: match self.cmyk.as_str() {
+                LEGACY_GENERIC_CMYK => GENERIC_CMYK.into(),
+                name if cmyk_space(name).is_ok() => self.cmyk.clone(),
+                _ => d.cmyk,
+            },
             ..self.clone()
         }
     }
@@ -428,7 +433,7 @@ fn default_cmyk() -> CmykSpace {
 
 fn cmyk_space(name: &str) -> Result<CmykSpace, CmsError> {
     match name {
-        GENERIC_CMYK => Ok(CmykSpace::Generic(generic())),
+        GENERIC_CMYK | LEGACY_GENERIC_CMYK => Ok(CmykSpace::Generic(generic())),
         DEVICE_CMYK => Ok(CmykSpace::Device),
         COATED_FOGRA39 => Ok(default_cmyk()),
         _ => match user_profile(name) {
@@ -518,7 +523,7 @@ pub fn register_icc(bytes: &[u8], name: Option<String>) -> Result<ProfileInfo, C
     if p.kind == ProfileKind::Gray {
         return Err(CmsError::Unsupported("grayscale profiles can't be working spaces yet".into()));
     }
-    if [SRGB, ADOBE_RGB, DISPLAY_P3, PROPHOTO_RGB, COATED_FOGRA39, GENERIC_CMYK, DEVICE_CMYK].contains(&p.name.as_str()) {
+    if [SRGB, ADOBE_RGB, DISPLAY_P3, PROPHOTO_RGB, COATED_FOGRA39, GENERIC_CMYK, LEGACY_GENERIC_CMYK, DEVICE_CMYK].contains(&p.name.as_str()) {
         return Err(CmsError::Unsupported(format!("{} clashes with a built-in profile name", p.name)));
     }
     if !p.usable() {

@@ -362,6 +362,6 @@ fn connect_works_in_the_windows_agent_folders_only() {
 
     std::fs::remove_file(settings_dir.join(CONNECTION_FILE)).unwrap();
     let none = agents::connect_window(&settings_dir, port, None, None).err().expect("served with no window taking agents");
-    assert!(none.contains("no DesignCraft window takes agents"), "{none}");
+    assert!(none.contains("no Aha Folio window takes agents"), "{none}");
     let _ = std::fs::remove_dir_all(base);
 }

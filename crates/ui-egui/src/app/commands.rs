@@ -25,6 +25,18 @@ impl DesignApp {
         self.run_with_clipboard_event(id, params, false)
     }
 
+    /// Apply a close after the tab's question has been answered or found unnecessary.
+    pub(crate) fn close_answered_document(&mut self, index: usize) -> Result<Value, String> {
+        let params = json!({"index": index});
+        if !self.services.is_web() {
+            return self.run("file.close", params);
+        }
+        if crate::web_save::defer_close(self, Some(index)) {
+            return Ok(json!({"waitingForSave": true}));
+        }
+        self.run_with_input("file.close", params, false, &[])
+    }
+
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn run_clipboard_paste_event(&mut self, id: &str, params: Value) -> Result<Value, String> {
         self.run_with_clipboard_event(id, params, true)

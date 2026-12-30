@@ -506,7 +506,7 @@ fn run_action(app: &mut DesignApp, kind: &'static dyn KindOps, action: Action, k
                 Err(e) => report(app, e),
             }
         }
-        (Action::Export, Some((Source::BuiltIn, _))) => say(app, "Built-in presets can't be exported: every copy of DesignCraft has them."),
+        (Action::Export, Some((Source::BuiltIn, _))) => say(app, "Built-in presets can't be exported: every copy of Aha Folio has them."),
         (Action::Export, Some((source, name))) => {
             if let Err(e) = app.run("app.exportPresets", json!({"kind": id, "name": name, "source": source_word(source)})) {
                 report(app, e);
@@ -767,20 +767,27 @@ fn export(app: &mut DesignApp, kind: &str, name: &str, source: Option<&str>, pat
 }
 
 /// Runs `preset.export` and says where the file went: the `path` in `params`, else a download.
-fn export_with(app: &mut DesignApp, params: Value) -> Result<Value, String> {
+fn export_with(app: &mut DesignApp, mut params: Value) -> Result<Value, String> {
     let name = params["name"].as_str().unwrap_or_default().to_owned();
     let path = params["path"].as_str().map(str::to_owned);
-    let done = app.run("preset.export", params).and_then(|r| {
-        let file = match path {
-            Some(path) => std::path::Path::new(&path).file_name().map_or(path.clone(), |f| f.to_string_lossy().into_owned()),
-            None => {
-                let file = r["fileName"].as_str().unwrap_or_default().to_owned();
-                let bytes = designcraft_engine::cmd::base64_decode(r["base64"].as_str().unwrap_or_default());
-                let download = app.services.download.as_mut().ok_or("no download service")?;
-                download(&file, &bytes).map_err(|e| format!("could not download {file}: {e}"))?;
-                file
-            }
-        };
+    let web = app.services.is_web();
+    if web && let Some(params) = params.as_object_mut() {
+        params.remove("path");
+    }
+    let done = crate::menus::encode_export(app, "preset.export", params).and_then(|mut r| {
+        let file = path
+            .as_deref()
+            .and_then(|path| path.rsplit(['/', '\\']).next())
+            .or_else(|| r["fileName"].as_str())
+            .filter(|name| !name.is_empty())
+            .ok_or("no export file name")?
+            .to_owned();
+        if web || path.is_none() {
+            let base64 = r["base64"].as_str().filter(|data| !data.is_empty()).ok_or("no export bytes")?;
+            let download = app.services.download.as_mut().ok_or("no download service")?;
+            download(&file, &designcraft_engine::cmd::base64_decode(base64)).map_err(|e| format!("could not download {file}: {e}"))?;
+            r["downloaded"] = json!(&file);
+        }
         Ok((r, file))
     });
     match done {

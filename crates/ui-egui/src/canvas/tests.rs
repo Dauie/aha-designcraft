@@ -3570,6 +3570,56 @@ fn native_gui_input(f: &mut NativeClickFixture, events: Vec<egui::Event>, discar
     edges
 }
 
+#[test]
+fn browser_order_letters_after_a_held_canvas_click_reach_the_clicked_story() {
+    use egui::{Event, Key, Modifiers};
+
+    let keystroke =
+        |key| [true, false].map(|pressed| Event::Key { key, physical_key: Some(key), pressed, repeat: false, modifiers: Modifiers::NONE });
+    let mut results = Vec::new();
+    for fast in [false, true] {
+        let mut f = native_gui_click_fixture();
+        f.app.select_tool("selection");
+        f.app.run("edit.deselectAll", json!({})).unwrap();
+        native_gui_input(&mut f, keystroke(Key::T).to_vec(), false);
+        assert_eq!(f.app.session.tool_id(), "type", "T is a tool shortcut outside text");
+
+        let at = f.at;
+        let down = native_gui_input(&mut f, vec![native_gui_button(at, true)], false);
+        assert_eq!(batch_edges(&down), (true, false, true));
+        // Six ordinary frame intervals (~100 ms) with the button still down.
+        for _ in 0..6 {
+            native_gui_input(&mut f, vec![], false);
+        }
+        let up = native_gui_input(&mut f, vec![native_gui_button(at, false)], false);
+        assert_eq!(batch_edges(&up), (false, true, false));
+        let caret = f.app.session.doc().unwrap().selection.text.unwrap();
+        assert_eq!((caret.story.0, caret.anchor, caret.focus), (f.target.as_u64().unwrap(), f.focus, f.focus));
+
+        let letters = [("a", Key::A), ("v", Key::V), ("m", Key::M)];
+        let stroke = |(text, key): (&str, Key)| [Event::Text(text.into())].into_iter().chain(keystroke(key));
+        if fast {
+            native_gui_input(&mut f, letters.into_iter().flat_map(stroke).collect(), false);
+        } else {
+            native_gui_input(&mut f, vec![], false);
+            for letter in letters {
+                native_gui_input(&mut f, stroke(letter).collect(), false);
+            }
+        }
+        for _ in 0..4 {
+            native_gui_input(&mut f, vec![], false);
+        }
+        assert_eq!(f.app.session.tool_id(), "type", "V and M are text while the canvas caret owns the keys");
+        let actual = story_text(&mut f.app, &f.target);
+        let mut expected = String::from("Target story");
+        expected.insert_str(f.focus, "avm");
+        assert_eq!(actual, expected, "committed document text, fast={fast}");
+        assert_eq!(story_text(&mut f.app, &f.old), "Old story");
+        results.push(actual);
+    }
+    assert_eq!(results[0], results[1]);
+}
+
 /// What a batch's passes saw of the primary button, together: whether one saw it pressed, whether one saw it released,
 /// and whether a press origin was still held after the last of them.
 fn batch_edges(edges: &[(bool, bool, bool)]) -> (bool, bool, bool) {
@@ -3816,6 +3866,25 @@ fn native_gui_click_then_end_in_one_batch_keeps_the_target_caret_at_the_story_en
             assert_eq!(f.app.session.doc().unwrap().history.undo.len(), undo + 1, "{name}, discard={discard}: one edit");
         }
     }
+}
+
+#[test]
+fn native_type_tool_takes_click_end_tab_and_return_without_an_idle_frame() {
+    let mut f = native_gui_selected_old_click_fixture();
+    let (at, target, old) = (f.at, f.target.clone(), f.old.clone());
+    let tap = |key| [true, false].map(|pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Default::default() });
+    let mut input = vec![egui::Event::PointerMoved(at), native_gui_button(at, true), native_gui_button(at, false)];
+    input.extend(tap(egui::Key::End));
+    native_gui_input(&mut f, input, false);
+    let caret = f.app.session.doc().unwrap().selection.text.unwrap();
+    assert_eq!((caret.story.0, caret.focus), (target.as_u64().unwrap(), "Target story".len()), "End wins in the click batch");
+    let start = f.app.session.journal.len();
+    native_gui_input(&mut f, tap(egui::Key::Tab).to_vec(), false);
+    assert_eq!(story_text(&mut f.app, &target), "Target story\t");
+    native_gui_input(&mut f, tap(egui::Key::Enter).to_vec(), false);
+    assert_eq!(story_text(&mut f.app, &target), "Target story\t\n");
+    assert_eq!(story_text(&mut f.app, &old), NATIVE_GUI_OLD_DEVANAGARI);
+    assert_eq!(f.app.session.journal[start..].iter().filter(|(id, _)| id == "text.insert").count(), 2);
 }
 
 /// Pointer ownership survives a split press/move/release; a real drag selects, release ends it, and later motion cannot continue it.

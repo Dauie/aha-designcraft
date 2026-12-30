@@ -13,6 +13,33 @@ pub type PickFolderFn = Box<dyn FnMut(ImportRequest)>;
 /// Starts a browser download; an error means no file was handed to the user.
 pub type DownloadFn = Box<dyn FnMut(&str, &[u8]) -> Result<(), String>>;
 
+pub enum BrowserSaveOutcome {
+    File { name: String, suggested_name: Option<String>, displaced: Option<u64> },
+    Downloaded(String),
+    Cancelled,
+    PickerCancelled,
+    PickerUnwritten { affected: Vec<u64> },
+    NeedsGesture,
+    Failed(String),
+}
+
+pub type BrowserWriteFn = Box<dyn FnOnce(std::rc::Rc<Vec<u8>>, Box<dyn FnOnce(BrowserSaveOutcome)>)>;
+
+/// Request permission before serialization; the returned writer takes the resulting snapshot.
+pub type BrowserSaveFn = Box<dyn FnMut(u64, bool, &str, bool) -> BrowserWriteFn>;
+
+#[cfg(test)]
+pub(crate) fn mock_browser_save(
+    receive: impl FnMut(u64, bool, String, std::rc::Rc<Vec<u8>>, Box<dyn FnOnce(BrowserSaveOutcome)>) + 'static,
+) -> BrowserSaveFn {
+    let receive = std::rc::Rc::new(std::cell::RefCell::new(receive));
+    Box::new(move |uid, save_as, name, _| {
+        let name = name.to_owned();
+        let receive = receive.clone();
+        Box::new(move |bytes, finish| (receive.borrow_mut())(uid, save_as, name, bytes, finish))
+    })
+}
+
 pub type ClipboardFn = Box<dyn FnMut() -> Option<String>>;
 
 /// Open a file in its default application, or with `reveal`, show it in the file manager.
@@ -99,10 +126,12 @@ pub struct Services {
     /// In a browser, which can't look beside a file it opens; the desktop app reads the folder
     /// beside the file itself.
     pub pick_folder: Option<PickFolderFn>,
-    /// Hand bytes to the user as a named file (browser download). When set, Save uses it
-    /// instead of writing to a path, and a file saved under a name goes to the downloads with no
-    /// save dialog.
+    /// Hand bytes to the user as a named, unconfirmed browser download.
     pub download: Option<DownloadFn>,
+    /// Save a document via the browser's picker, falling back to an unconfirmed download.
+    pub browser_save: Option<BrowserSaveFn>,
+    /// Picks a browser document handle for Folio to read into a new tab.
+    pub browser_open: Option<crate::BrowserOpenFn>,
     /// Files delivered asynchronously, drained every frame with their captured request context.
     pub inbox: Option<Inbox>,
     /// The system clipboard's text, for Paste chosen from a menu (egui only delivers it with the
@@ -142,4 +171,11 @@ pub struct Services {
     pub open_in_background: bool,
     /// The capture a screen colour pick reads; `None` captures the screen through the platform.
     pub screen_capture: Option<ScreenCaptureFn>,
+}
+
+impl Services {
+    /// The browser host, including tests that supply its download service.
+    pub(crate) fn is_web(&self) -> bool {
+        cfg!(target_arch = "wasm32") || self.download.is_some()
+    }
 }

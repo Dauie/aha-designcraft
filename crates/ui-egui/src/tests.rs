@@ -2099,6 +2099,79 @@ fn hidden_logic_requests_exactly_one_paint_per_tick_until_a_settled_ui_pass() {
     assert_eq!(hidden_paints(&output), 1, "visible() == None is treated like hidden");
 }
 
+#[test]
+fn a_new_identical_event_is_not_mistaken_for_the_old_one() {
+    use egui::{Event, pos2};
+    for (a, b) in [(Event::PointerMoved(pos2(10.0, 10.0)), Event::PointerMoved(pos2(20.0, 20.0))), (Event::Text("a".into()), Event::Text("b".into()))]
+    {
+        for retained in [true, false] {
+            let (mut app, ctx, _) = screenshot_app();
+            let mut raw = hidden_raw();
+            let leading = Event::PointerMoved(pos2(30.0, 30.0));
+            raw.events.push(leading.clone());
+            app.control_synthetic.push(a.clone());
+            let _ = hidden_tick(&mut app, &ctx, &mut raw);
+            assert_eq!(raw.events, [leading.clone(), a.clone()]);
+            if !retained {
+                // A host filter did not return that prefix. Fresh A is still at the old offset.
+                raw.events.clear();
+            }
+            raw.events.extend([b.clone(), a.clone()]);
+            let _ = hidden_tick(&mut app, &ctx, &mut raw);
+            let first = if retained { vec![leading.clone(), a.clone()] } else { vec![] };
+            assert_eq!(raw.events, first, "only the verified pending prefix may stay in this pass");
+            let mut delivered = Vec::new();
+            for _ in 0..4 {
+                raw.viewports.get_mut(&egui::ViewportId::ROOT).unwrap().minimized = Some(false);
+                raw.viewports.get_mut(&egui::ViewportId::ROOT).unwrap().occluded = Some(false);
+                app.raw_input_hook(&ctx, &mut raw);
+                delivered.extend(raw.events.iter().cloned());
+                ctx.run_ui(std::mem::replace(&mut raw, hidden_raw()), |ui| {
+                    app.logic(&ui.ctx().clone());
+                    app.ui(ui);
+                })
+                .textures_delta
+                .clear();
+            }
+            assert_eq!(delivered, [first, vec![b.clone(), a.clone()]].concat(), "fresh B,A must stay in order");
+            if let Event::PointerMoved(pos) = a {
+                assert_eq!(ctx.input(|i| i.pointer.latest_pos()), Some(pos), "the final pointer must be the fresh A");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_malformed_host_pointer_keeps_its_place_before_the_hidden_control_move() {
+    use egui::{Event, pos2};
+    let (mut app, ctx, _) = screenshot_app();
+    let mut raw = hidden_raw();
+    let host_pos = pos2(20.0, 20.0);
+    let control_pos = pos2(10.0, 10.0);
+    raw.events.extend([Event::PointerMoved(pos2(f32::NAN, 0.0)), Event::PointerMoved(host_pos)]);
+    app.control_synthetic.push(Event::PointerMoved(control_pos));
+    let pending = [Event::PointerGone, Event::PointerMoved(host_pos), Event::PointerMoved(control_pos)];
+    let _ = hidden_tick(&mut app, &ctx, &mut raw);
+    assert_eq!(raw.events, pending, "the malformed pointer is normalized before returning the input");
+    let _ = hidden_tick(&mut app, &ctx, &mut raw);
+    assert_eq!(raw.events, pending, "the reset and valid move must not be queued behind the control move");
+    let viewport = raw.viewports.get_mut(&egui::ViewportId::ROOT).unwrap();
+    viewport.minimized = Some(false);
+    viewport.occluded = Some(false);
+    app.raw_input_hook(&ctx, &mut raw);
+    assert_eq!(raw.events, pending);
+    ctx.run_ui(raw, |ui| {
+        app.logic(&ui.ctx().clone());
+        app.ui(ui);
+    })
+    .textures_delta
+    .clear();
+    assert_eq!(ctx.input(|i| i.pointer.latest_pos()), Some(control_pos));
+    let mut next = egui::RawInput::default();
+    app.raw_input_hook(&ctx, &mut next);
+    assert!(next.events.is_empty(), "neither host event was deferred or replayed twice");
+}
+
 /// A font-gated first pass requeues injected input instead of acknowledging it; a later settled pass consumes it.
 #[test]
 fn font_gated_first_pass_requeues_injected_input_instead_of_acknowledging_it() {

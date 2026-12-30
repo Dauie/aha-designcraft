@@ -248,6 +248,7 @@ pub(crate) fn form(id: &str) -> Option<Form> {
     match id {
         // Ported dialogs: one arm each, `"id" => Some(module::FORM),`.
         "alert" => Some(simple_forms::ALERT),
+        "continueBrowserSave" => Some(simple_forms::BROWSER_SAVE),
         "closeDocument" => Some(simple_forms::CLOSE_DOCUMENT),
         "deletePages" => Some(simple_forms::DELETE_PAGES),
         "bookOutsideFolder" => Some(simple_forms::BOOK_OUTSIDE_FOLDER),

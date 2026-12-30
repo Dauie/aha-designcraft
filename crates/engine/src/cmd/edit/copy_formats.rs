@@ -141,7 +141,7 @@ impl ClipboardFormats {
     /// enough for the UI thread, so Copy writes them at once and the rendered ones follow.
     pub fn unrendered(clip: &ClipSnapshot) -> Self {
         ClipboardFormats {
-            private: guarded("DesignCraft's own flavour", || crate::clipboard::encode_private(clip)),
+            private: guarded("Aha Folio's own flavour", || crate::clipboard::encode_private(clip)),
             text: guarded("text", || copied_text(&clip.doc)),
             ..Default::default()
         }

@@ -3,18 +3,22 @@ use super::ui_commands::ui_label;
 use super::{DesignApp, Value, json};
 
 /// Close document `index` (the active one when `None`) the way the user asks for it: with the
-/// tab's ×, File ▸ Close or its shortcut. A document with unsaved changes asks first, because
-/// closing also discards its recovery data. Scripts and agents use `file.close`, which never asks.
-pub fn close_document(app: &mut DesignApp, index: Option<usize>) {
-    let Some(i) = index.or(app.session.active_index()) else { return };
+/// tab's ×, File ▸ Close or the browser command. A dirty document asks first. Return whether
+/// the request is queued behind browser writes. The inner close applies an answered close.
+pub fn close_document(app: &mut DesignApp, index: Option<usize>) -> bool {
+    let Some(i) = index.or(app.session.active_index()) else { return false };
+    if crate::web_save::defer_close(app, Some(i)) {
+        return true;
+    }
     match app.session.documents().get(i) {
         Some(d) if d.is_dirty() => {
             app.ui.dialog = Some(crate::dialogs::Dialog::new("closeDocument", json!({"uid": d.uid, "title": d.title(), "discard": false})));
         }
         _ => {
-            let _ = app.run("file.close", json!({"index": i}));
+            let _ = app.close_answered_document(i);
         }
     }
+    false
 }
 
 /// A menu item was chosen. An engine command whose label ends in "…" and that takes parameters
@@ -34,6 +38,12 @@ pub fn activate(app: &mut DesignApp, id: &str, params: &Value) {
 }
 
 fn activate_inner(app: &mut DesignApp, id: &str, params: &Value) {
+    if app.services.is_web()
+        && let Some(reason) = super::unavailable_on_web(id)
+    {
+        app.status(reason);
+        return;
+    }
     // Object › Effects › Drop Shadow… (and its shortcut): the Effects dialog on that page.
     if params.is_null()
         && let Some(page) = crate::effects_dialog::page_of_command(id)
@@ -71,6 +81,11 @@ fn activate_inner(app: &mut DesignApp, id: &str, params: &Value) {
         return;
     }
     if params.is_null() && id == "file.print" {
+        // The browser gives no printer: said at once, not after the dialog was filled in.
+        if app.services.is_web() {
+            app.status("The web edition can't print. Export a PDF and print that.");
+            return;
+        }
         crate::dialogs::open_print(app);
         return;
     }

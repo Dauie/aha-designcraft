@@ -228,7 +228,12 @@ pub fn new_keymap(overrides: Overrides) -> Keymap {
 /// The keymap for `platform`: the system's own chords are reserved, so neither a user edit nor an
 /// imported set can take them.
 pub fn keymap_for(platform: Platform, overrides: Overrides) -> Keymap {
-    Keymap::new(catalog().to_vec(), Scopes::new().with_context(TEXT_CONTEXT), platform)
+    keymap_for_host(platform, overrides, cfg!(target_arch = "wasm32"))
+}
+
+pub(crate) fn keymap_for_host(platform: Platform, overrides: Overrides, web: bool) -> Keymap {
+    let commands = catalog().iter().filter(|def| !web || menus::unavailable_on_web(&def.command.id).is_none()).cloned().collect();
+    Keymap::new(commands, Scopes::new().with_context(TEXT_CONTEXT), platform)
         .with_reserved(craft_keymap::reserved::system(platform))
         .with_overrides(overrides)
 }
@@ -647,6 +652,84 @@ mod tests {
         frame(&mut app, cmd(), press(egui::Key::A, cmd()));
         frame(&mut app, Default::default(), vec![egui::Event::Text("Y".into())]);
         assert_eq!(story_text(&mut app, &story), "Y");
+    }
+
+    #[test]
+    fn an_assigned_file_save_shortcut_uses_the_browser_picker_and_waits_for_confirmation() {
+        use crate::BrowserSaveOutcome::Cancelled;
+        let (mut app, _, mut frame) = typing_in_a_text_frame();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Layout.designcraft");
+        app.run("file.saveAs", json!({"path": path})).unwrap();
+        let original = std::fs::read(&path).unwrap();
+        let answer = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let sink = answer.clone();
+        app.services.download = Some(Box::new(|_, _| panic!("use the picker")));
+        app.services.browser_save = Some(crate::services::mock_browser_save(move |_, save_as, _, bytes, finish| {
+            assert!(!save_as && !bytes.is_empty());
+            *sink.borrow_mut() = Some(finish);
+        }));
+        app.run("window.setShortcut", json!({"id": "file.save", "shortcut": "Cmd+Shift+F8", "steal": true})).unwrap();
+        frame(&mut app, Default::default(), vec![]);
+        frame(&mut app, Default::default(), vec![]);
+        frame(&mut app, Default::default(), vec![egui::Event::Text("X".into())]);
+        assert!(app.session.active().unwrap().is_dirty());
+        let chord = cmd() | egui::Modifiers::SHIFT;
+        frame(&mut app, chord, press(egui::Key::F8, chord));
+        let finish = answer.borrow_mut().take().expect("assigned file.save reached the browser picker");
+        assert!(app.session.active().unwrap().is_dirty());
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        finish(Cancelled);
+        frame(&mut app, Default::default(), vec![]);
+        assert!(app.session.active().unwrap().is_dirty() && app.has_unsaved_work());
+    }
+
+    #[test]
+    fn browser_close_save_waits_for_text_in_the_next_ui_pass() {
+        use crate::BrowserSaveOutcome::File;
+        let (mut app, story, mut frame) = typing_in_a_text_frame();
+        let answer = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let sink = answer.clone();
+        app.services.download = Some(Box::new(|_, _| panic!("use the picker")));
+        app.services.browser_save = Some(crate::services::mock_browser_save(move |_, _, _, _, finish| *sink.borrow_mut() = Some(finish)));
+        frame(&mut app, Default::default(), vec![]);
+        frame(&mut app, Default::default(), vec![]);
+        assert!(app.session.active().unwrap().is_dirty());
+
+        crate::menus::close_document(&mut app, None);
+        crate::dialogs::confirm(&mut app).unwrap();
+        let finish = answer.borrow_mut().take().unwrap();
+        finish(File { name: "Layout.designcraft".into(), suggested_name: None, displaced: None });
+        let ctx = app.egui_ctx.clone().unwrap();
+        let paced_frame = |app: &mut DesignApp, events| {
+            let mut input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1400.0, 900.0))),
+                events,
+                ..Default::default()
+            };
+            app.raw_input_hook(&ctx, &mut input);
+            let mut out = ctx.run_ui(input, |ui| {
+                app.logic(&ctx);
+                app.ui(ui);
+            });
+            out.textures_delta.clear();
+        };
+        // The no-op arrow reaches the first pass. The pacing hook holds the letter for the next.
+        let mut events = press(egui::Key::ArrowRight, Default::default());
+        events.push(egui::Event::Text("X".into()));
+        paced_frame(&mut app, events);
+        assert!(app.keystrokes.has_waiting_input());
+        assert_eq!(story_text(&mut app, &story), "Page ");
+        paced_frame(&mut app, vec![]);
+        assert_eq!(story_text(&mut app, &story), "Page X", "the still-open document takes the pending text");
+        assert!(app.session.active().unwrap().is_dirty(), "the snapshot did not include the new letter");
+
+        crate::menus::close_document(&mut app, None);
+        crate::dialogs::confirm(&mut app).unwrap();
+        let finish = answer.borrow_mut().take().unwrap();
+        finish(File { name: "Layout.designcraft".into(), suggested_name: None, displaced: None });
+        frame(&mut app, Default::default(), vec![]);
+        assert!(app.session.documents().is_empty(), "it still closes when no edit followed the save");
     }
 
     /// Cmd+Shift+C centers the paragraph while typing, both as egui-winit sends it (a Copy event

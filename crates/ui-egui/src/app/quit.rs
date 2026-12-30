@@ -3,13 +3,19 @@ use super::{DesignApp, HashMap, QuitState, Value, json, menus};
 impl DesignApp {
     /// Quit: close the window the way its close button does, so unsaved documents ask first.
     pub fn request_quit(&mut self) {
-        self.quit_requested = true;
+        if !self.services.is_web() {
+            self.quit_requested = true;
+        }
     }
 
     /// Ask about unsaved documents, then about the open book's unsaved changes, without closing any
     /// of them yet. A later Cancel must also keep documents whose earlier answer was Don't Save,
     /// including their history and recovery.
     pub(crate) fn handle_quit(&mut self, ctx: &egui::Context) {
+        // Only the browser can close its tab. Never ask for or apply a desktop Quit answer here.
+        if self.services.is_web() {
+            return;
+        }
         let close_requested = ctx.input(|i| i.viewport().close_requested());
         if self.host_order_pending() {
             if close_requested {
@@ -28,7 +34,7 @@ impl DesignApp {
                 self.quitting = None;
                 return;
             }
-            if self.quitting.is_none() && !self.session.documents().iter().any(|d| d.is_dirty()) && !self.book_modified() {
+            if self.quitting.is_none() && !self.has_unsaved_work() {
                 return;
             }
             if self.quit_approved() {
@@ -59,6 +65,9 @@ impl DesignApp {
             }
         }
         let Some(q) = self.quitting.as_ref() else { return };
+        if self.web_saves.pending() {
+            return;
+        }
         if q.saving.is_some() {
             // Waiting for the save dialog (or the IDML loss question); cancelled, it answers
             // without saving and Quit stops.
@@ -112,10 +121,16 @@ impl DesignApp {
 
     /// Every unsaved document and the open book have an answer, and no question is showing.
     fn quit_approved(&self) -> bool {
-        self.quitting.as_ref().is_some_and(|q| q.pending.is_none() && q.book_pending.is_none())
+        !self.web_saves.pending()
+            && self.quitting.as_ref().is_some_and(|q| q.pending.is_none() && q.book_pending.is_none())
             && self.ui.dialog.is_none()
             && self.next_unapproved_document().is_none()
             && !self.book_unanswered()
+    }
+
+    /// A document or the open book has changes that no file holds: what a browser page asks about before it is left.
+    pub fn has_unsaved_work(&self) -> bool {
+        self.web_saves.pending() || self.book_modified() || self.session.documents().iter().any(|d| d.is_dirty())
     }
 
     fn book_modified(&self) -> bool {

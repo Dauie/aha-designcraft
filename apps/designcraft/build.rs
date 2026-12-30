@@ -86,16 +86,15 @@ fn main() {
     }
     let mut res = winresource::WindowsResource::new();
     res.set_icon(build_channel::windows_icon_path(nightly))
-        .set("ProductName", if nightly { "DesignCraft Nightly" } else { "DesignCraft" })
-        .set("FileDescription", if nightly { "DesignCraft Nightly page layout" } else { "DesignCraft page layout" })
+        .set("ProductName", if nightly { "Aha Folio Nightly" } else { "Aha Folio" })
+        .set("FileDescription", if nightly { "Aha Folio Nightly page layout" } else { "Aha Folio page layout" })
         .set("CompanyName", "Learning Machines LLC")
         .set("LegalCopyright", "Copyright (c) the DesignCraft authors. MIT OR Apache-2.0.")
         .set("OriginalFilename", "designcraft.exe")
         .set("InternalName", "designcraft");
-    if nightly {
-        // The Launcher checks the PE ProductVersion against the exact feed identity, not FileVersion.
-        res.set("ProductVersion", &built_version);
-    }
+    // Explicit for both channels; the launch protocol still uses the original CLI name.
+    res.set("ProductVersion", &built_version);
+    res.set("Comments", if nightly { "designcraft/nightly-v1" } else { "designcraft/stable" });
     if let Err(e) = res.compile() {
         if std::env::var_os("DESIGNCRAFT_REQUIRE_WINRES").is_some() {
             die(&format!("embedding Windows resources failed: {e}"));

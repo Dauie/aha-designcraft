@@ -80,6 +80,17 @@ fn saved_cmyk_names_still_load() {
 }
 
 #[test]
+fn generic_cmyk_is_listed_without_the_old_brand_but_old_files_still_resolve_it() {
+    let listed = profiles();
+    let old = "DesignCraft Generic CMYK (SWOP-like)";
+    let new = "Generic CMYK (SWOP-like)";
+    assert!(listed.iter().any(|p| p.builtin && p.name == new));
+    assert!(!listed.iter().any(|p| p.name == old));
+    assert_eq!(same_profile(ProfileKind::Cmyk, old, new), Some(true));
+    assert_eq!(ColorSettings { cmyk: old.into(), ..Default::default() }.with_known_profiles().cmyk, new);
+}
+
+#[test]
 fn output_intent_follows_the_working_cmyk_space() {
     let fogra = cms().output_intent().unwrap();
     assert_eq!((fogra.identifier, fogra.condition.as_str()), ("FOGRA39", COATED_FOGRA39));

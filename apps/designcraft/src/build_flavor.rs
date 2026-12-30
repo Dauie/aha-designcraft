@@ -44,7 +44,10 @@ mod tests {
     fn nightly_version_query_is_unambiguous_and_never_reinterprets_file_arguments() {
         let version = "0.2.1-nightly.20261124.17.1.gabcdef012345";
         assert_eq!(version_line(BuildFlavor::Stable, "designcraft 0.2.1", version), "designcraft 0.2.1");
-        assert_eq!(version_line(BuildFlavor::NightlyV1, "designcraft 0.2.1", version), format!("DesignCraft {version} (nightly-v1)"));
+        assert_eq!(
+            version_line(BuildFlavor::NightlyV1, "designcraft 0.2.1", version),
+            "DesignCraft 0.2.1-nightly.20261124.17.1.gabcdef012345 (nightly-v1)"
+        );
         assert!(version_query(&["--version".into()]));
         assert!(version_query(&["-V".into()]));
         assert!(!version_query(&["--".into(), "--version".into()]));

@@ -29,6 +29,7 @@ use serde_json::{Value, json};
 
 /// Alert: one OK; import warnings list a Show button beside each line that names a frame.
 pub(crate) const ALERT: Form = Form::new(alert).width(440.0).fixed_size();
+pub(crate) const BROWSER_SAVE: Form = Form::new(browser_save).width(380.0).fixed_size();
 /// Unsaved Changes: Save, Cancel and Don't Save, which accepts with `discard` set.
 pub(crate) const CLOSE_DOCUMENT: Form = Form::new(close_document).width(380.0).extra(&[("Don't Save", "discard")]).fixed_size();
 /// Delete Pages: the warning for pages that hold objects.
@@ -37,7 +38,7 @@ pub(crate) const DELETE_PAGES: Form = Form::new(delete_pages).width(380.0).fixed
 pub(crate) const BOOK_OUTSIDE_FOLDER: Form = Form::new(book_outside_folder).width(480.0).fixed_size();
 /// Save as IDML: what IDML would lose, with Save Anyway (accepting), Save as DesignCraft (the extra
 /// button sets `asDesigncraft`) and Don't ask again for this document.
-pub(crate) const IDML_LOSS: Form = Form::new(idml_loss).width(380.0).extra(&[("Save as DesignCraft…", "asDesigncraft")]).fixed_size();
+pub(crate) const IDML_LOSS: Form = Form::new(idml_loss).width(380.0).extra(&[("Save as Aha Folio…", "asDesigncraft")]).fixed_size();
 /// Update Link: the warning for a link edited in the layout.
 pub(crate) const UPDATE_LINK: Form = Form::new(update_link).width(380.0).fixed_size();
 /// New Workspace: a name and what the workspace captures.
@@ -168,6 +169,11 @@ fn alert(app: &mut DesignApp, ui: &mut Ui, d: &mut Dialog) -> Option<bool> {
     Some(false)
 }
 
+fn browser_save(app: &mut DesignApp, ui: &mut Ui, d: &mut Dialog) -> Option<bool> {
+    Text::new(tr(app, &d.s("message"))).show(ui);
+    None
+}
+
 fn close_document(app: &mut DesignApp, ui: &mut Ui, d: &mut Dialog) -> Option<bool> {
     let text = tr(app, "“{}” has changes that are not saved. Save them before closing?").replace("{}", &d.s("title"));
     Text::new(text).show(ui);
@@ -204,7 +210,7 @@ fn idml_loss(app: &mut DesignApp, ui: &mut Ui, d: &mut Dialog) -> Option<bool> {
     let count = |k: &str| d.fields.get(k).and_then(Value::as_u64).unwrap_or(0);
     let (lead, keeps, again) = (
         tr(app, "IDML can't keep all of this document. Saving it as IDML loses:"),
-        tr(app, "Saved as DesignCraft, the document keeps everything."),
+        tr(app, "Saved as Aha Folio, the document keeps everything."),
         tr(app, "Don't ask again for this document"),
     );
     let (notes, endnotes, exceptions) = (count("editorialNotes"), count("endnotes"), count("hyphenationExceptions"));
@@ -223,6 +229,8 @@ fn idml_loss(app: &mut DesignApp, ui: &mut Ui, d: &mut Dialog) -> Option<bool> {
     let removed_line = tr(app, "{} removed dictionary word(s)").replace("{}", &removed.to_string());
     let compose_using = d.fields.get("composeUsing").and_then(Value::as_bool).unwrap_or(false);
     let compose_line = tr(app, "The Compose Using setting: the file composes with both word lists");
+    let interactive = d.b("buttonsAndFormFields");
+    let interactive_line = tr(app, "Buttons and form fields");
     Stack::new().id_salt("simple_idml_loss").fill_width().show(ui, |ui, _| {
         Text::new(lead.clone()).show(ui);
         if notes > 0 {
@@ -251,6 +259,9 @@ fn idml_loss(app: &mut DesignApp, ui: &mut Ui, d: &mut Dialog) -> Option<bool> {
         }
         if compose_using {
             Text::new(format!("•  {compose_line}")).shade(Shade::Muted).show(ui);
+        }
+        if interactive {
+            Text::new(format!("•  {interactive_line}")).shade(Shade::Muted).show(ui);
         }
         Text::new(keeps.clone()).show(ui);
         check(ui, d, "dontAskAgain", again.clone(), true);

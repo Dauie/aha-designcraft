@@ -119,6 +119,9 @@ pub struct DocState {
     pub selection: Selection,
     pub history: History,
     pub path: Option<String>,
+    /// When the browser wrote a foreign suffix, suggest a compatible name next time without
+    /// displaying that suggestion as the file that was actually written.
+    pub browser_save_suggestion: Option<String>,
     /// Fingerprint of the exact bytes last read or written. Recovery states with
     /// no verified baseline must use Save As rather than trusting the current disk contents.
     #[cfg(not(target_arch = "wasm32"))]
@@ -294,6 +297,7 @@ impl DocState {
             selection: Selection::default(),
             history: History { limit: 1000, ..Default::default() },
             path,
+            browser_save_suggestion: None,
             #[cfg(not(target_arch = "wasm32"))]
             disk_version: None,
             revision,
@@ -455,6 +459,7 @@ impl DocState {
             selection: self.selection.clone(),
             history: History { limit: self.history.limit, ..Default::default() },
             path: self.path.clone(),
+            browser_save_suggestion: self.browser_save_suggestion.clone(),
             #[cfg(not(target_arch = "wasm32"))]
             disk_version: self.disk_version.clone(),
             revision: self.revision,
@@ -774,6 +779,11 @@ impl SaveFormat {
     pub fn of_path(path: &str) -> SaveFormat {
         let idml = std::path::Path::new(path).extension().is_some_and(|e| e.eq_ignore_ascii_case("idml"));
         if idml { SaveFormat::Idml } else { SaveFormat::Designcraft }
+    }
+
+    /// Whether a file already identified as genuine IDML may be the target of a plain Save.
+    pub fn keeps_open_idml(self, path: &str) -> bool {
+        self == SaveFormat::Idml && Self::of_path(path) == SaveFormat::Idml
     }
 }
 
@@ -1164,6 +1174,9 @@ impl Session {
     pub fn documents(&self) -> &[DocState] {
         &self.docs
     }
+    pub fn document_mut(&mut self, uid: u64) -> Option<&mut DocState> {
+        self.docs.iter_mut().find(|st| st.uid == uid)
+    }
     pub fn active_index(&self) -> Option<usize> {
         self.active
     }
@@ -1254,7 +1267,7 @@ impl Session {
     /// [`Session::set_active`]'s changes to the session (the IME composition, the place cursor,
     /// the data preview, the find scope, the tool and colour state) are made. A find scope that
     /// `f`'s edits leave behind the document's revision is dropped as usual afterwards.
-    pub(crate) fn in_document<T>(&mut self, i: usize, f: impl FnOnce(&mut Session) -> T) -> T {
+    pub fn in_document<T>(&mut self, i: usize, f: impl FnOnce(&mut Session) -> T) -> T {
         let active = self.active.replace(i);
         let find = self.find_context.clone();
         let out = f(self);

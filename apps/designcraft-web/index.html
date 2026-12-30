@@ -1,19 +1,21 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-aha-id="com.ahaos.studio.folio">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>DesignCraft</title>
-  <link data-trunk rel="rust" data-bin="designcraft-web" data-wasm-opt="z" data-weak-refs />
-  <style>
-    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #262626; }
-    #designcraft_canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
-    #designcraft_loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
-      color: #b8b8b8; font: 14px system-ui, sans-serif; pointer-events: none; }
-  </style>
+  <meta name="application-name" content="Aha Folio">
+  <meta name="apple-mobile-web-app-title" content="Aha Folio">
+  <title>Aha Folio</title>
+  <link data-trunk rel="icon" type="image/svg+xml" href="../../assets/app-icon/designcraft.svg" />
+  <!-- The web-release profile strips the list of features wasm-opt reads, so they are named here. -->
+  <link data-trunk rel="rust" data-cargo-profile="web-release" data-bin="designcraft-web" data-wasm-opt="z" data-wasm-opt-params="--enable-bulk-memory --enable-bulk-memory-opt --enable-call-indirect-overlong --enable-multivalue --enable-mutable-globals --enable-nontrapping-float-to-int --enable-reference-types --enable-sign-ext" data-weak-refs />
+  <link data-trunk rel="copy-file" href="editor.css">
+  <link rel="stylesheet" href="./editor.css?v=1">
+  <!-- aha-store-styles -->
 </head>
 <body>
-  <canvas id="designcraft_canvas"></canvas>
-  <div id="designcraft_loading">Loading DesignCraft&hellip;</div>
+  <!-- aha-store-startup -->
+  <canvas id="designcraft_canvas" tabindex="0" aria-label="Aha Folio" data-aha-editor></canvas>
+  <div id="designcraft_loading">Loading Aha Folio&hellip;</div>
 </body>
 </html>

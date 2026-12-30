@@ -4184,10 +4184,9 @@ fn an_appearance_row_shows_its_theme_in_its_mode_and_takes_the_check() {
     assert_eq!(mode_checked(&app), [json!("system")], "only Sync with System is checked of the modes");
 }
 
-/// Web save: a download that couldn't start is an error and leaves the document unsaved; one
-/// that started marks it saved.
+/// A failed handoff or a download whose destination picker is cancelled leaves work unsaved.
 #[test]
-fn web_save_marks_the_document_saved_only_after_the_download_starts() {
+fn web_save_marks_the_document_saved_only_after_the_file_is_written() {
     let dir = tempfile::tempdir().unwrap();
     // The title names a temporary path: on native, file.saveAs writes where the web build doesn't.
     let title = dir.path().join("doc").to_string_lossy().to_string();
@@ -4207,8 +4206,174 @@ fn web_save_marks_the_document_saved_only_after_the_download_starts() {
     assert!(app.session.active().unwrap().is_dirty(), "a failed download leaves the document unsaved");
 
     fails.set(false);
+    app.run("app.save", json!({})).unwrap(); // Browser accepts the handoff, but no file is written.
+    assert!(app.has_unsaved_work(), "Cancel in the browser must still leave the page's close warning armed");
+    assert!(app.ui.status.contains("can't check whether it was kept"));
+
+    use crate::BrowserSaveOutcome::{Cancelled, Failed, File};
+    let picked = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let requests = picked.clone();
+    app.services.browser_save = Some(crate::services::mock_browser_save(move |_, save_as, name, _, finish| {
+        *requests.borrow_mut() = Some((save_as, name, finish));
+    }));
+    let closed = std::rc::Rc::new(std::cell::Cell::new(false));
+    let mark_close = closed.clone();
+    crate::menus::save_then(&mut app, move |_| {
+        mark_close.set(true);
+        Ok(Value::Null)
+    })
+    .unwrap();
+    let (_, _, finish) = picked.borrow_mut().take().unwrap();
+    finish(Cancelled);
+    crate::menus::finish_browser_saves(&mut app, true);
+    assert!(!closed.get() && app.has_unsaved_work());
+
+    let mark_close = closed.clone();
+    crate::menus::save_then(&mut app, move |_| {
+        mark_close.set(true);
+        Ok(Value::Null)
+    })
+    .unwrap();
+    let (_, _, finish) = picked.borrow_mut().take().unwrap();
+    finish(Failed("stream close failed".into()));
+    crate::menus::finish_browser_saves(&mut app, true);
+    assert!(!closed.get(), "a failed write doesn't run the close continuation");
+    assert!(app.session.active().unwrap().is_dirty() && app.has_unsaved_work());
+    assert!(app.ui.status.contains("stream close failed"));
+
+    app.run("app.saveDialog", json!({})).unwrap();
+    let (save_as, _, finish) = picked.borrow_mut().take().unwrap();
+    assert!(save_as);
+    app.run("frame.create", json!({"rect": [48, 56, 280, 180]})).unwrap();
+    let name = "Page layout (1).designcraft";
+    finish(File { name: name.into(), suggested_name: None, displaced: None });
+    crate::menus::finish_browser_saves(&mut app, false);
+    assert!(app.has_unsaved_work(), "the newer frame was not written");
+    let mark_close = closed.clone();
+    crate::menus::save_then(&mut app, move |_| {
+        mark_close.set(true);
+        Ok(Value::Null)
+    })
+    .unwrap();
+    let (save_as, requested, finish) = picked.borrow_mut().take().unwrap();
+    assert!(!save_as);
+    assert_eq!(requested, name);
+    assert!(!closed.get(), "the close continuation waits for the write");
+    finish(File { name: name.into(), suggested_name: None, displaced: None });
+    crate::menus::finish_browser_saves(&mut app, true);
+    assert!(closed.get());
+    assert!(!app.has_unsaved_work());
+}
+
+#[test]
+fn a_pending_browser_write_defers_tab_close_even_after_undo_to_clean() {
+    use crate::BrowserSaveOutcome::File;
+    let answer = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let sink = answer.clone();
+    let services = crate::Services {
+        download: Some(Box::new(|_, _| panic!("use the picker"))),
+        browser_save: Some(crate::services::mock_browser_save(move |_, _, _, _, finish| {
+            *sink.borrow_mut() = Some(finish);
+        })),
+        ..Default::default()
+    };
+    let mut app = DesignApp::new(designcraft_engine::Session::new(), services);
+    app.run("file.new", json!({"title": "Layout"})).unwrap();
+    app.run("frame.create", json!({"rect": [20, 20, 100, 100]})).unwrap();
+    let complete = || {
+        let finish = answer.borrow_mut().take().unwrap();
+        finish(File { name: "Layout.designcraft".into(), suggested_name: None, displaced: None });
+    };
     app.run("app.save", json!({})).unwrap();
-    assert!(!app.session.active().unwrap().is_dirty());
+    complete();
+    crate::menus::finish_browser_saves(&mut app, false);
+    app.run("frame.create", json!({"rect": [25, 25, 95, 95]})).unwrap();
+    app.run("app.save", json!({})).unwrap();
+    app.run("edit.undo", json!({})).unwrap();
+    assert!(!app.session.active().unwrap().is_dirty(), "Undo returned to the old file");
+    assert!(app.has_unsaved_work(), "the outstanding write alone must arm the browser's leave warning");
+    let index = app.session.active_index().unwrap();
+    crate::menus::close_document(&mut app, Some(index));
+    assert!(app.ui.dialog.is_none());
+    assert_eq!(app.ui.status, "A save is already in progress");
+    assert_eq!(app.run("file.close", json!({"index": index})).unwrap()["waitingForSave"], true);
+    complete();
+    crate::menus::finish_browser_saves(&mut app, true);
+    assert!(app.session.active().unwrap().is_dirty(), "the open tab keeps the older revision");
+    assert_eq!(app.ui.dialog.as_ref().unwrap().id, "closeDocument");
+}
+
+#[test]
+fn new_and_open_wait_for_a_browser_write_and_package_is_unavailable() {
+    use crate::BrowserSaveOutcome::File;
+    let answer = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let sink = answer.clone();
+    let opened = std::rc::Rc::new(std::cell::Cell::new(false));
+    let picked = opened.clone();
+    let services = crate::Services {
+        download: Some(Box::new(|_, _| panic!("use the picker"))),
+        browser_save: Some(crate::services::mock_browser_save(move |_, _, _, _, finish| {
+            *sink.borrow_mut() = Some(finish);
+        })),
+        open_async: Some(Box::new(move |_| picked.set(true))),
+        ..Default::default()
+    };
+    let mut app = DesignApp::new(designcraft_engine::Session::new(), services);
+    app.run("file.new", json!({"title": "Layout"})).unwrap();
+    app.run("frame.create", json!({"rect": [20, 20, 100, 100]})).unwrap();
+    app.run("app.save", json!({})).unwrap();
+
+    let new = app.run("app.newDocumentDialog", json!({}));
+    let open = app.run("app.openDialog", json!({}));
+    assert!(new.is_err() && app.ui.dialog.is_none(), "New must not begin while the write is pending");
+    assert!(open.is_err() && !opened.get(), "Open must not call the picker while the write is pending");
+    for command in ["app.packageDialog", "file.package"] {
+        assert!(app.run(command, json!({})).unwrap_err().contains("can't create a package folder in the browser"));
+        assert!(app.ui.dialog.is_none(), "{command} did not start packaging");
+    }
+
+    let finish = answer.borrow_mut().take().unwrap();
+    finish(File { name: "Layout.designcraft".into(), suggested_name: None, displaced: None });
+    crate::menus::finish_browser_saves(&mut app, false);
+    assert!(!app.has_unsaved_work());
+    assert!(app.run("app.packageDialog", json!({})).unwrap_err().contains("can't create a package folder in the browser"));
+    assert!(app.ui.dialog.is_none(), "Package must not start after the write either");
+    app.run("app.openDialog", json!({})).unwrap();
+    assert!(opened.get(), "Open can call the picker after the write");
+    app.run("app.newDocumentDialog", json!({})).unwrap();
+    assert!(app.ui.dialog.is_some(), "New can show its dialog after the write");
+}
+
+#[test]
+fn the_browser_tab_shows_the_actual_written_name_not_the_next_picker_suggestion() {
+    use crate::BrowserSaveOutcome::File;
+    let answer = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let sink = answer.clone();
+    let services = crate::Services {
+        download: Some(Box::new(|_, _| panic!("use the picker"))),
+        browser_save: Some(crate::services::mock_browser_save(move |_, _, name, _, finish| {
+            *sink.borrow_mut() = Some((name, finish));
+        })),
+        ..Default::default()
+    };
+    let mut app = DesignApp::new(designcraft_engine::Session::new(), services);
+    app.run("file.new", json!({"title": "Layout"})).unwrap();
+    app.run("frame.create", json!({"rect": [20, 20, 100, 100]})).unwrap();
+    app.run("app.saveDialog", json!({})).unwrap();
+    let (suggested, finish) = answer.borrow_mut().take().unwrap();
+    assert_eq!(suggested, "Layout.designcraft");
+    finish(File { name: "Copy.other".into(), suggested_name: Some(suggested), displaced: None });
+    crate::menus::finish_browser_saves(&mut app, false);
+    assert_eq!(app.session.active().unwrap().title(), "Copy.other");
+    assert!(!app.has_unsaved_work());
+
+    app.run("prefs.set", json!({"saveFormat": "idml"})).unwrap();
+    app.run("app.save", json!({})).unwrap();
+    let (suggested, finish) = answer.borrow_mut().take().unwrap();
+    assert_eq!(suggested, "Layout.designcraft", "retry suggests the format actually written");
+    finish(crate::BrowserSaveOutcome::Cancelled);
+    crate::menus::finish_browser_saves(&mut app, false);
+    assert_eq!(app.session.active().unwrap().title(), "Copy.other");
 }
 
 /// The names of the start screen's buttons (its cards among them), as its AccessKit tree names them.
@@ -4866,6 +5031,50 @@ fn row_y(shapes: &[egui::epaint::ClippedShape], label: &str, row_x: f32) -> Opti
         egui::Shape::Text(t) if t.galley.text() == label && (t.pos.x - row_x).abs() < 0.5 && s.clip_rect.contains(t.pos) => Some(t.pos.y),
         _ => None,
     })
+}
+
+#[test]
+fn browser_quick_apply_hides_desktop_commands() {
+    let services = crate::Services { download: Some(Box::new(|_, _| Ok(()))), ..Default::default() };
+    let app = crate::DesignApp::new(designcraft_engine::Session::new(), services);
+    let entries = palette_entries(&app, &[QuickType::Commands]);
+    for id in ["app.packageDialog", "file.package", "book.save", "app.exportBookPdf", "book.exportPdf", "file.revert"] {
+        assert!(entries.iter().all(|e| e.command().id != id), "Quick Apply must not list {id}");
+    }
+}
+
+#[test]
+fn browser_quick_apply_close_asks_before_discarding() {
+    let services = crate::Services { download: Some(Box::new(|_, _| panic!("Close must ask first"))), ..Default::default() };
+    let mut app = crate::DesignApp::new(designcraft_engine::Session::new(), services);
+    app.run("file.new", json!({})).unwrap();
+    app.run("frame.create", json!({"rect": [36, 36, 136, 136]})).unwrap();
+    let ctx = crate::test_window::context();
+    // Put Close first so Return picks the real Quick Apply row without depending on search rank.
+    app.ui.quick_apply_recent = vec!["file.close".into()];
+    app.ui.palette = Some(String::new());
+    for _ in 0..3 {
+        quick_apply_frame(&mut app, &ctx, vec![]);
+    }
+    let enter = |pressed| egui::Event::Key { key: egui::Key::Enter, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE };
+    quick_apply_frame(&mut app, &ctx, vec![enter(true), enter(false)]);
+    quick_apply_frame(&mut app, &ctx, vec![]);
+    assert!(app.ui.palette.is_none());
+    assert_eq!(app.ui.dialog.as_ref().unwrap().id, "closeDocument");
+    assert!(app.has_unsaved_work());
+}
+
+#[test]
+fn browser_command_search_close_uses_the_menu_question() {
+    let services = crate::Services { download: Some(Box::new(|_, _| panic!("Close must ask first"))), ..Default::default() };
+    let mut app = crate::DesignApp::new(designcraft_engine::Session::new(), services);
+    app.run("file.new", json!({})).unwrap();
+    app.run("frame.create", json!({"rect": [36, 36, 136, 136]})).unwrap();
+    assert!(command_search(&app, "file.revert").is_empty(), "the browser cannot reload a disk path");
+    let close = command_search(&app, "file.close").into_iter().find(|item| item.id == "file.close").expect("search lists document Close");
+    activate(&mut app, &close.id, &close.params);
+    assert_eq!(app.ui.dialog.as_ref().unwrap().id, "closeDocument");
+    assert!(app.has_unsaved_work());
 }
 
 /// Quick Apply lists what was picked last above the other rows of an empty query, keeps it in the saved preferences,

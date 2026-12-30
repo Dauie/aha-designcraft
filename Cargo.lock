@@ -3085,6 +3085,7 @@ dependencies = [
  "egui-wgpu",
  "egui_extras",
  "egui_kittest",
+ "js-sys",
  "log",
  "pollster 1.0.1",
  "raw-window-handle",
@@ -3094,6 +3095,9 @@ dependencies = [
  "toml",
  "unicode-bidi",
  "unicode_names2",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
  "web-time",
  "zip",
 ]
@@ -3103,6 +3107,7 @@ name = "designcraft-web"
 version = "0.23.0"
 dependencies = [
  "craft-host",
+ "craft-quit",
  "designcraft-engine",
  "designcraft-format",
  "designcraft-ui-egui",

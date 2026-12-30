@@ -125,12 +125,12 @@ fn an_idml_save_that_would_lose_content_is_refused_unless_allowed() {
     document_with(&mut s, "Has a note");
     assert_eq!(
         s.execute("file.idmlLosses", &json!({})).unwrap(),
-        json!({"editorialNotes": 0, "endnotes": 0, "hyphenationExceptions": 0, "brokenCellLinks": 0, "colorProfiles": false, "outputSettings": 0, "inkSettings": 0, "removedWords": 0, "composeUsing": false})
+        json!({"editorialNotes": 0, "endnotes": 0, "hyphenationExceptions": 0, "brokenCellLinks": 0, "colorProfiles": false, "outputSettings": 0, "inkSettings": 0, "removedWords": 0, "composeUsing": false, "buttonsAndFormFields": false})
     );
     s.execute("note.new", &json!({"text": "Check this"})).unwrap();
     assert_eq!(
         s.execute("file.idmlLosses", &json!({})).unwrap(),
-        json!({"editorialNotes": 1, "endnotes": 0, "hyphenationExceptions": 0, "brokenCellLinks": 0, "colorProfiles": false, "outputSettings": 0, "inkSettings": 0, "removedWords": 0, "composeUsing": false})
+        json!({"editorialNotes": 1, "endnotes": 0, "hyphenationExceptions": 0, "brokenCellLinks": 0, "colorProfiles": false, "outputSettings": 0, "inkSettings": 0, "removedWords": 0, "composeUsing": false, "buttonsAndFormFields": false})
     );
 
     let path = dir.join("Notes.idml");
@@ -151,7 +151,7 @@ fn an_idml_save_that_would_lose_content_is_refused_unless_allowed() {
     s.execute("endnote.insert", &json!({"text": "An endnote."})).unwrap();
     assert_eq!(
         s.execute("file.idmlLosses", &json!({})).unwrap(),
-        json!({"editorialNotes": 1, "endnotes": 1, "hyphenationExceptions": 0, "brokenCellLinks": 0, "colorProfiles": false, "outputSettings": 0, "inkSettings": 0, "removedWords": 0, "composeUsing": false})
+        json!({"editorialNotes": 1, "endnotes": 1, "hyphenationExceptions": 0, "brokenCellLinks": 0, "colorProfiles": false, "outputSettings": 0, "inkSettings": 0, "removedWords": 0, "composeUsing": false, "buttonsAndFormFields": false})
     );
     assert!(s.execute("file.save", &json!({})).is_err());
     assert!(s.doc().unwrap().is_dirty());
@@ -175,6 +175,23 @@ fn an_idml_save_that_would_lose_content_is_refused_unless_allowed() {
 
 /// IDML export writes no user hyphenation exceptions, so a document holding only those would
 /// reflow after a round trip: the loss is reported, and an IDML save asks for `allowLoss`.
+#[test]
+fn an_idml_save_with_interactivity_requires_explicit_loss() {
+    let dir = temp_dir("interactive-loss");
+    let path = dir.join("Interactive.idml");
+    let mut s = Session::new();
+    document_with(&mut s, "Interactive");
+    let id = s.execute("frame.create", &json!({"rect": [72, 300, 300, 330]})).unwrap()["id"].clone();
+    s.execute("form.set", &json!({"ids": [id], "kind": "textField"})).unwrap();
+    let err = s.execute("file.saveAs", &json!({"path": path})).unwrap_err().to_string();
+    assert!(err.contains("buttons and form fields"), "{err}");
+    assert!(!path.exists() && s.active().unwrap().is_dirty());
+    let written = s.execute("file.saveAs", &json!({"path": path, "allowLoss": true})).unwrap();
+    assert!(written["warnings"].as_array().unwrap().iter().any(|w| w == "buttons and form fields are not written to IDML"));
+    assert!(designcraft_idml::is_idml(&std::fs::read(&path).unwrap()));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn hyphenation_exceptions_are_reported_as_an_idml_loss() {
     let dir = temp_dir("hyphenation");

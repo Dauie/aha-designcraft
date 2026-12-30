@@ -11,6 +11,9 @@ impl DesignApp {
     /// later frame ([`Self::open_picked`]); in a browser the file arrives through the inbox.
     #[track_caller]
     pub fn pick_and_open(&mut self, purpose: &str) -> Result<Value, String> {
+        if purpose == "open" && self.services.browser_open.is_some() {
+            return crate::web_open::pick(self);
+        }
         if self.services.open_async.is_some() {
             // With the selection asked from: a place replaces its graphic when the file arrives.
             let request = self.import_request(purpose);
@@ -253,7 +256,7 @@ impl DesignApp {
                 app.save_styles(&file_dialogs::with_path(&p, "path", path))
             });
         };
-        let saved = self.run("style.save", json!({"kinds": [kind.id()]}))?;
+        let saved = crate::menus::encode_export(self, "style.save", json!({"kinds": [kind.id()]}))?;
         let bytes = designcraft_engine::cmd::base64_decode(saved["base64"].as_str().unwrap_or_default());
         match self.services.write.as_mut() {
             Some(write) => write(&path, &bytes).map(|_| json!({"path": path, "styles": saved["styles"].clone()})),

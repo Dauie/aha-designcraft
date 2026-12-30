@@ -97,7 +97,8 @@ pub(super) fn to_bytes_with_preview(d: &Document, cache: &crate::Cache) -> Resul
 /// DesignCraft's own format with its first-page picture (Preferences › File Handling › Save
 /// documents as). An IDML save that would lose content IDML can't hold (editorial notes,
 /// endnotes, hyphenation exceptions, broken cell style links, the document's colour profiles, stored output
-/// settings, settings of inks without a swatch, removed words, Compose Using) is refused unless `allow_loss`: the
+/// settings, settings of inks without a swatch, removed words, Compose Using, buttons and form fields)
+/// is refused unless `allow_loss`: the
 /// save marks the document saved and drops its recovery copy, so the loss would be silent and for good. Also → the warnings an IDML export
 /// gives (images written as links past the embedded-image limit, Bounding Box crops of PDFs that
 /// can't be read, and hyphenation exceptions and broken cell style links that are not written).
@@ -120,6 +121,9 @@ pub fn bytes_for_path(d: &Document, path: &str, cache: &crate::Cache, allow_loss
                 }
                 if lost.compose_using {
                     kinds.push("the Compose Using setting".into());
+                }
+                if lost.buttons_and_form_fields {
+                    kinds.push("buttons and form fields".into());
                 }
                 let mut losses = Vec::new();
                 if let Some((last, rest)) = kinds.split_last() {
@@ -242,7 +246,7 @@ mod extension_tests {
         std::fs::write(&notes, b"plain text").unwrap();
         assert!(!is_document(b"plain text"));
         let e = t.execute("file.open", &json!({"path": notes.to_string_lossy()})).unwrap_err();
-        assert!(e.to_string().contains("not a DesignCraft or IDML file"), "{e}");
+        assert!(e.to_string().contains("not an Aha Folio or IDML file"), "{e}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

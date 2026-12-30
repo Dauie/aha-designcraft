@@ -4,7 +4,10 @@ use super::browser_policy::{deliver_dropped_folder, has_package_extension, has_q
 use super::prefs_store;
 use crate::graphics::{GraphicsState, RecoveryDocument, recovery_documents};
 use designcraft_engine::Session;
-use designcraft_ui_egui::{DesignApp, ImportRequest, ImportedFile, Inbox, PrefsSync, Services, next_import_batch};
+use designcraft_ui_egui::{
+    BROWSER_DOCUMENT_MAX_BYTES, BrowserOpenSelection, BrowserOpened, DesignApp, ImportRequest, ImportedFile, Inbox, PrefsSync, Services,
+    browser_write_queue, next_import_batch,
+};
 use wasm_bindgen::JsCast as _;
 
 /// What Open… offers: the documents, and a zipped package (a document with its Document Fonts).
@@ -49,14 +52,15 @@ pub fn start() {
         };
         if let Err(e) = create_error_panel(&document) {
             log::error!("couldn't create graphics error panel: {e:?}");
+            crate::aha_handoff::failed();
             if let Some(el) = document.get_element_by_id(LOADING_ID) {
-                el.set_text_content(Some("DesignCraft couldn't start. Reload this page to try again."));
+                el.set_text_content(Some("Aha Folio couldn't start. Reload this page to try again."));
             }
             return;
         }
         let graphics = GraphicsState::default();
         let Some(canvas) = document.get_element_by_id(CANVAS_ID).and_then(|e| e.dyn_into::<web_sys::HtmlCanvasElement>().ok()) else {
-            graphics_failed(&graphics, "DesignCraft failed to start", "Reload this page to try again.", &format!("Missing canvas {CANVAS_ID}."));
+            graphics_failed(&graphics, "Aha Folio failed to start", "Reload this page to try again.", &format!("Missing canvas {CANVAS_ID}."));
             return;
         };
         let mut options = eframe::WebOptions::default();
@@ -72,6 +76,7 @@ pub fn start() {
                 canvas.clone(),
                 options,
                 Box::new(move |cc| {
+                    crate::aha_handoff::install(&cc.egui_ctx);
                     if let Some(rs) = &cc.wgpu_render_state {
                         log::info!("designcraft-web: wgpu backend {:?}", rs.adapter.get_info().backend);
                         let device_graphics = creator_graphics.clone();
@@ -135,6 +140,7 @@ pub fn start() {
                 }),
             )
             .await;
+        crate::aha_handoff::started(result.is_ok() && !graphics.has_failed());
         match result {
             Ok(()) => {
                 if let Err(e) = install_recovery_controls(&runner, &canvas, &graphics) {
@@ -155,7 +161,7 @@ pub fn start() {
             Err(e) => {
                 graphics_failed(
                     &graphics,
-                    "DesignCraft failed to start",
+                    "Aha Folio failed to start",
                     "Reload this page to try again. A browser with WebGPU or WebGL2 is required.",
                     &format!("{e:?}"),
                 );
@@ -214,6 +220,7 @@ fn graphics_failed(graphics: &GraphicsState, title: &str, message: &str, detail:
     if !graphics.fail() {
         return;
     }
+    crate::aha_handoff::failed();
     log::error!("designcraft-web: {detail}");
     if let Err(e) = show_error(title, message, detail) {
         log::error!("couldn't show graphics error: {e:?}");
@@ -252,7 +259,8 @@ fn show_error(title: &str, message: &str, detail: &str) -> Result<(), wasm_bindg
     let mut sibling = document.body().and_then(|body| body.first_element_child());
     while let Some(el) = sibling {
         sibling = el.next_element_sibling();
-        if el.id() != ERROR_ID {
+        // A startup panel still covering the page says so itself and keeps its reload link.
+        if el.id() != ERROR_ID && el.id() != crate::aha_handoff::PANEL_ID {
             if let Some(html) = el.dyn_ref::<web_sys::HtmlElement>() {
                 html.set_inert(true);
             }
@@ -470,6 +478,7 @@ impl eframe::App for WebShell {
             self.app.status(error);
         }
         let _ = graphics.run_if_healthy(|| self.app.logic(ctx));
+        self.update_leave_warning();
         // The baseline is taken in the first pass after one has drawn, before a Preferences window opened later can
         // put its live preview into it.
         let previewing = self.app.ui.dialog.as_ref().is_some_and(|d| d.id == "preferences");
@@ -540,6 +549,8 @@ impl eframe::App for WebShell {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let _ = self.graphics.run_if_healthy(|| self.app.ui(ui));
         self.drawn = true;
+        // Menu and canvas edits may change the answer after logic ran.
+        self.update_leave_warning();
     }
 
     fn as_any_mut(&mut self) -> Option<&mut dyn std::any::Any> {
@@ -548,6 +559,11 @@ impl eframe::App for WebShell {
 }
 
 impl WebShell {
+    /// Closing or reloading asks first while a document or the open book is unsaved.
+    fn update_leave_warning(&self) {
+        craft_quit::web::hold_leave(self.app.has_unsaved_work());
+    }
+
     /// Read one drop's plain files in order and hand them to the app as a drop for the active
     /// document; nothing is handed over unless every file can be read.
     fn read_drop(&self, ctx: &egui::Context, dropped: Vec<DroppedPlainFile>) {
@@ -617,8 +633,10 @@ impl DroppedPlainFile {
 fn services(inbox: Inbox, ctx: egui::Context) -> Services {
     let open_inbox = inbox.clone();
     let copy_ctx = ctx.clone();
+    let save_ctx = ctx.clone();
     let (folder_inbox, folder_ctx) = (inbox.clone(), ctx.clone());
     Services {
+        browser_open: Some(Box::new(pick_document)),
         pick_folder: Some(Box::new(move |request: ImportRequest| {
             let (inbox, ctx) = (folder_inbox.clone(), folder_ctx.clone());
             wasm_bindgen_futures::spawn_local(async move {
@@ -634,13 +652,13 @@ fn services(inbox: Inbox, ctx: egui::Context) -> Services {
             } else if request.purpose == "shortcuts" {
                 rfd::AsyncFileDialog::new().add_filter("Shortcut set (JSON, InDesign text)", &["json", "txt"])
             } else if request.purpose.starts_with("presets:") {
-                rfd::AsyncFileDialog::new().add_filter("DesignCraft presets", PRESET_EXTS)
+                rfd::AsyncFileDialog::new().add_filter("Aha Folio presets", PRESET_EXTS)
             } else if request.purpose.starts_with("relink") {
                 rfd::AsyncFileDialog::new().add_filter("Graphics", GRAPHIC_EXTS)
             } else if request.purpose == "place" {
                 rfd::AsyncFileDialog::new().add_filter("Graphics", IMAGE_EXTS)
             } else {
-                rfd::AsyncFileDialog::new().add_filter("DesignCraft, IDML or InDesign", DOC_EXTS)
+                rfd::AsyncFileDialog::new().add_filter("Aha Folio, IDML or InDesign", DOC_EXTS)
             };
             // Relink to Folder: the browser's folder picker hands over every graphic in the
             // chosen folder; they arrive together, to relink in one step.
@@ -675,7 +693,47 @@ fn services(inbox: Inbox, ctx: egui::Context) -> Services {
             });
         })),
         write: Some(Box::new(|name: &str, bytes: &[u8]| download(name, bytes))),
-        download: Some(Box::new(|name: &str, bytes: &[u8]| download(name, bytes))),
+        download: Some(Box::new(download)),
+        browser_save: Some(Box::new(move |document, save_as, name: &str, deferred| {
+            use designcraft_ui_egui::{
+                BrowserSaveOutcome,
+                browser_write_queue::{self, Destination, DownloadBaseline, Intent, Outcome, Request, SaveMode},
+            };
+            let mode = if save_as { SaveMode::SaveAs } else { SaveMode::Save };
+            let intent = Intent::Save { document, mode, download_baseline: DownloadBaseline::KeepLastFile };
+            let prepared = browser_write_queue::prepare_write(intent, name);
+            let rules = designcraft_ui_egui::browser_document_rules(name);
+            let name = name.to_owned();
+            let ctx = save_ctx.clone();
+            Box::new(move |bytes, done| {
+                browser_write_queue::submit(
+                    Request {
+                        ticket: (),
+                        intent,
+                        destination: Destination::Pick,
+                        name,
+                        kind: "Aha Folio".into(),
+                        bytes,
+                        rules: Some(rules),
+                        prepared,
+                        deferred,
+                    },
+                    download,
+                    move |(), outcome| {
+                        done(match outcome {
+                            Outcome::File { name, suggested_name, displaced } => BrowserSaveOutcome::File { name, suggested_name, displaced },
+                            Outcome::Cancelled => BrowserSaveOutcome::Cancelled,
+                            Outcome::Downloaded(name) => BrowserSaveOutcome::Downloaded(name),
+                            Outcome::PickerCancelled => BrowserSaveOutcome::PickerCancelled,
+                            Outcome::PickerUnwritten { affected } => BrowserSaveOutcome::PickerUnwritten { affected },
+                            Outcome::NeedsGesture => BrowserSaveOutcome::NeedsGesture,
+                            Outcome::Failed(error) => BrowserSaveOutcome::Failed(error.to_string()),
+                        });
+                        ctx.request_repaint();
+                    },
+                )
+            })
+        })),
         inbox: Some(inbox),
         // The browser's clipboard takes copied text.
         clipboard_write: Some(Box::new(move |formats: designcraft_engine::cmd::ClipboardFormats, _| {
@@ -686,6 +744,51 @@ fn services(inbox: Inbox, ctx: egui::Context) -> Services {
         })),
         ..Default::default()
     }
+}
+
+fn pick_document(done: Box<dyn FnOnce(Result<Option<BrowserOpenSelection>, String>)>) -> Result<(), String> {
+    let picker = browser_write_queue::pick_open("Aha Folio, IDML or InDesign", DOC_EXTS)?;
+    wasm_bindgen_futures::spawn_local(async move {
+        if let Some(picker) = picker {
+            done(picker.await.map_err(|e| e.to_string()).map(|picked| {
+                picked.map(|file| BrowserOpenSelection {
+                    name: file.name().to_owned(),
+                    read: Box::new(move |done| {
+                        wasm_bindgen_futures::spawn_local(async move {
+                            done(browser_write_queue::read_open(file, Some(BROWSER_DOCUMENT_MAX_BYTES)).await.map_err(|e| e.to_string()).map(
+                                |mut opened| {
+                                    let bytes = std::mem::take(&mut opened.bytes);
+                                    BrowserOpened { bytes, remember: Some(Box::new(move |uid| browser_write_queue::remember_open(uid, uid, opened))) }
+                                },
+                            ));
+                        })
+                    }),
+                })
+            }));
+            return;
+        }
+        // The older input picker gives a File, not a reusable handle. Read it on the same UI
+        // continuation, never establish a write target from that File.
+        let selected = rfd::AsyncFileDialog::new().add_filter("Aha Folio, IDML or InDesign", DOC_EXTS).pick_file().await;
+        done(Ok(selected.map(|file| BrowserOpenSelection {
+            name: file.file_name(),
+            read: Box::new(move |done| {
+                wasm_bindgen_futures::spawn_local(async move {
+                    let file = file.inner();
+                    let result = if file.size() > f64::from(u32::MAX) {
+                        Err(format!("File is too large: browser file reads are limited to {BROWSER_DOCUMENT_MAX_BYTES} bytes"))
+                    } else {
+                        wasm_bindgen_futures::JsFuture::from(file.array_buffer())
+                            .await
+                            .map(|buffer| BrowserOpened { bytes: js_sys::Uint8Array::new(&buffer).to_vec(), remember: None })
+                            .map_err(|e| e.as_string().unwrap_or_else(|| format!("{e:?}")))
+                    };
+                    done(result);
+                })
+            }),
+        })));
+    });
+    Ok(())
 }
 
 /// The most files a chosen folder hands over for relinking, and the most bytes in all.

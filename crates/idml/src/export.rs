@@ -94,6 +94,9 @@ pub(crate) fn export_with_limit(doc: &Document, opts: &ExportOptions, embed_limi
             lost.broken_cell_links
         ));
     }
+    if lost.buttons_and_form_fields {
+        ex.warnings.push("buttons and form fields are not written to IDML".into());
+    }
     let markers = ex.retyped_page_markers;
     if markers > 0 {
         ex.warnings.push(format!("{markers} next or previous page number marker(s) are written to IDML as the current page number"));

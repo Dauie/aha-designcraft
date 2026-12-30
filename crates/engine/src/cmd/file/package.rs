@@ -141,7 +141,7 @@ pub(super) fn file_open_package(s: &mut Session, p: &Value) -> Result<Value> {
     // Refused before anything opens.
     crate::cmd::edit::profile_choices(p, ID, true)?;
     let document =
-        package_document(files.iter().map(|(p, _)| *p)).ok_or_else(|| bad(ID, "no DesignCraft, IDML or InDesign document in the package"))?;
+        package_document(files.iter().map(|(p, _)| *p)).ok_or_else(|| bad(ID, "no Aha Folio, IDML or InDesign document in the package"))?;
     let fonts: Vec<(String, Vec<u8>)> =
         files.iter().filter(|(p, _)| beside_document(document, p)).map(|(p, b)| ((*p).to_string(), base64_decode(b))).collect();
     let doc = files.iter().find(|(p, _)| *p == document).map(|(_, b)| base64_decode(b)).unwrap_or_default();
@@ -188,7 +188,7 @@ pub(super) fn load_document_fonts(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(bad(
             ID,
             format!(
-                "no usable fonts in the folder, so the document keeps the fonts it had; choose a folder with fonts DesignCraft can read ({})",
+                "no usable fonts in the folder, so the document keeps the fonts it had; choose a folder with fonts Aha Folio can read ({})",
                 warnings.join("; ")
             ),
         ));
@@ -248,9 +248,8 @@ pub(super) fn open_zipped_package(s: &mut Session, bytes: &[u8]) -> Result<Value
         return Err(bad(ID, format!("too many files in the zip ({}; at most {MAX_PACKAGE_FILES})", z.len())));
     }
     let names = zip_names(&z);
-    let document = package_document(names.iter().map(String::as_str))
-        .ok_or_else(|| bad(ID, "no DesignCraft, IDML or InDesign document in the zip"))?
-        .to_string();
+    let document =
+        package_document(names.iter().map(String::as_str)).ok_or_else(|| bad(ID, "no Aha Folio, IDML or InDesign document in the zip"))?.to_string();
     let doc = read_entry(&mut z, &document, MAX_PACKAGE_DOCUMENT_BYTES).map_err(|e| bad(ID, format!("{document}: {e}")))?;
     let beside: Vec<&str> = names.iter().map(String::as_str).filter(|n| beside_document(&document, n)).collect();
     let (fonts, warnings) = read_fonts(&mut z, beside, FontLimits::DOCUMENT);

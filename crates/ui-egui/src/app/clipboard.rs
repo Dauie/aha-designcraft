@@ -336,7 +336,7 @@ impl DesignApp {
     /// Paste found nothing on the clipboard it can paste: say so on the status line, and aloud,
     /// as the refusal happens away from the keyboard focus.
     pub(super) fn nothing_to_paste(&mut self) -> Result<Value, String> {
-        let e = crate::i18n::tr(&self.ui.language, "The clipboard holds nothing DesignCraft can paste.").to_string();
+        let e = crate::i18n::tr(&self.ui.language, "The clipboard holds nothing Aha Folio can paste.").to_string();
         self.status(e.clone());
         self.ui.status_announce = Some(e.clone());
         Err(e)
@@ -843,7 +843,7 @@ mod tests {
     /// The items in the clipboard's DesignCraft flavour.
     fn private_items(clip: &FakeClipboard) -> usize {
         let c = clip.borrow();
-        designcraft_engine::clipboard::decode_private(c.private.as_deref().expect("DesignCraft's own flavour")).unwrap().doc.spreads[0].items.len()
+        designcraft_engine::clipboard::decode_private(c.private.as_deref().expect("Aha Folio's own flavour")).unwrap().doc.spreads[0].items.len()
     }
 
     #[test]
@@ -899,7 +899,7 @@ mod tests {
         let story = app.session.active().unwrap().doc.story(target).unwrap();
         assert_eq!(story.objects.len(), 2, "the text frame and the image are anchored: {:?}", story.text);
         assert!(story.text.ends_with("target") && !story.text.contains("Copied words"), "{:?}", story.text);
-        assert_eq!(clip.borrow().object_reads, 1, "DesignCraft's own flavour");
+        assert_eq!(clip.borrow().object_reads, 1, "Aha Folio's own flavour");
     }
 
     #[test]

@@ -1,6 +1,7 @@
 #[cfg(not(target_arch = "wasm32"))]
 use super::PendingDrop;
 use super::{DesignApp, InputGeneration, Value, menus};
+use crate::InjectedReplay;
 
 impl DesignApp {
     /// Keep pending synthetic input and screenshot settlement repainting while the window may be
@@ -10,14 +11,14 @@ impl DesignApp {
     /// frame and is sent once per tick until a settled UI pass has taken the injected step or
     /// issued the queued capture.
     pub(super) fn request_hidden_paint_for_pending_input(&self, ctx: &egui::Context) {
-        let pending = self.host_order_pending() || !self.queued_shots.is_empty();
-        if !pending || ctx.input(|i| i.viewport().visible()) == Some(true) {
-            return;
-        }
         // The 0.37 web backend ignores `RequestPaintWhileHidden` until the fork carries it. Do not
         // pretend a hidden-tab capture or gesture will run there; the request times out instead.
         #[cfg(not(target_arch = "wasm32"))]
-        ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaintWhileHidden);
+        if (self.host_order_pending() || !self.queued_shots.is_empty()) && ctx.input(|i| i.viewport().visible()) != Some(true) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaintWhileHidden);
+        }
+        #[cfg(target_arch = "wasm32")]
+        let _ = ctx;
     }
 
     /// The framework's root values for this frame, from the app's: the layout direction of the interface language, and
@@ -101,6 +102,41 @@ impl DesignApp {
     /// Inject synthetic events (one pointer event per host iteration), retaining control
     /// provenance until a settled UI pass has actually taken the batch.
     pub fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        // Hidden ticks return the host input along with the batch we appended after hand_over.
+        // Keep that batch out of typing's replay: it's already paced and still awaits a UI pass.
+        let pass = ctx.cumulative_pass_nr_for(raw.viewport_id);
+        let replay = self
+            .injected_replay
+            .take_if(|old| old.viewport == raw.viewport_id)
+            .filter(|old| self.synthetic_injected && old.pass == pass && raw.events.starts_with(&old.prefix))
+            .map(|old| (old.start, raw.events.drain(old.start..old.prefix.len()).collect::<Vec<_>>()));
+        // A malformed pointer ends its gesture. Normalize it before hand_over records its
+        // retained host prefix, so a hidden hook returns the same bytes to the pacer.
+        for event in &mut raw.events {
+            if let egui::Event::PointerMoved(pos) | egui::Event::PointerButton { pos, .. } = event
+                && !(pos.x.is_finite() && pos.y.is_finite())
+            {
+                *event = egui::Event::PointerGone;
+            }
+        }
+        use crate::keystrokes::Place;
+        let place = Place::of(ctx);
+        // A Type tool caret types without an egui field, but not while another control takes the keyboard.
+        let place = if place == Place::Keys && crate::canvas::holds_keyboard(self, ctx) && self.session.wants_text() { Place::Field } else { place };
+        if self.keystrokes.clipboard_now(ctx, raw, place) {
+            self.keystrokes.hand_over_clipboard(ctx, raw);
+        } else {
+            self.keystrokes.hand_over(ctx, raw, place);
+        }
+        let replay_span = replay.map(|(old_start, events)| {
+            // The root pacer kept the handed prefix and queued the fresh host suffix. A child
+            // viewport is not paced; put the batch back in its original position there.
+            let start = if raw.viewport_id == egui::ViewportId::ROOT { raw.events.len() } else { old_start };
+            let end = start + events.len();
+            raw.events.splice(start..start, events);
+            start..end
+        });
+
         // The runtime's documented per-frame step (`runtime::frame::set_input`, "before the pass, from eframe's
         // `App::raw_input_hook`"): it is what gives the framework's focus/key services their `RootEnv` and host
         // for the coming pass. Without it `install` still takes the window's keys (docs, "Host the runtime from
@@ -159,6 +195,7 @@ impl DesignApp {
         if self.injected_settled.swap(false, std::sync::atomic::Ordering::Relaxed) {
             self.synthetic_injected = false;
             self.injected_events.clear();
+            self.injected_replay = None;
             self.injected_pending.store(false, std::sync::atomic::Ordering::Relaxed);
             self.injected_private = false;
         }
@@ -185,16 +222,7 @@ impl DesignApp {
                 }
             }
         }
-        // A pointer event at a non-finite position is malformed, and egui refuses NaN positions: it ends the pointer's
-        // gesture instead, so a later release cannot complete an earlier press.
-        for event in &mut raw.events {
-            if let egui::Event::PointerMoved(pos) | egui::Event::PointerButton { pos, .. } = event
-                && !(pos.x.is_finite() && pos.y.is_finite())
-            {
-                *event = egui::Event::PointerGone;
-            }
-        }
-        self.discard_stale_injected_batch(raw);
+        self.discard_stale_injected_batch(raw, replay_span.clone());
         // A batch acknowledged by the previous pass keeps its private provenance through that
         // pass's end hook (the clipboard guard), and is cleared at the next host iteration.
         if !self.synthetic_injected {
@@ -205,6 +233,10 @@ impl DesignApp {
         // While the previous batch is still unapplied (it lives in eframe's pending raw input),
         // inject nothing more: one pointer step per UI pass, not per hidden logic tick.
         if self.synthetic_injected {
+            if let Some(span) = replay_span {
+                self.injected_replay =
+                    Some(InjectedReplay { viewport: raw.viewport_id, pass, start: span.start, prefix: raw.events[..span.end].to_vec() });
+            }
             return;
         }
         let private = !self.control_synthetic.is_empty();
@@ -224,7 +256,9 @@ impl DesignApp {
         self.injected_private = private;
         self.injected_events = batch.clone();
         self.injected_pending.store(true, std::sync::atomic::Ordering::Relaxed);
+        let start = raw.events.len();
         raw.events.extend(batch);
+        self.injected_replay = Some(InjectedReplay { viewport: raw.viewport_id, pass, start, prefix: raw.events.clone() });
         // Held until a settled UI pass runs with the fonts installed; a hidden logic tick, a
         // discarded multipass first pass or a font-gated early return must not acknowledge it.
         self.synthetic_injected = true;
@@ -338,15 +372,14 @@ impl DesignApp {
     /// Drop a batch whose document, dialog or focus changed before a UI pass could take it.
     /// The batch is still in the host's pending raw input; remove exactly the events we appended
     /// (contiguously, in order) so a subsequent forced paint cannot replay stale input.
-    fn discard_stale_injected_batch(&mut self, raw: &mut egui::RawInput) {
+    fn discard_stale_injected_batch(&mut self, raw: &mut egui::RawInput, span: Option<std::ops::Range<usize>>) {
         if !self.synthetic_injected || self.input_generation() == self.injected_generation {
             return;
         }
-        let events = std::mem::take(&mut self.injected_events);
-        if !events.is_empty()
-            && let Some(start) = raw.events.windows(events.len()).rposition(|window| window == events.as_slice())
-        {
-            raw.events.drain(start..start + events.len());
+        self.injected_events.clear();
+        self.injected_replay = None;
+        if let Some(span) = span {
+            raw.events.drain(span);
         }
         self.synthetic_injected = false;
         self.injected_pending.store(false, std::sync::atomic::Ordering::Relaxed);
@@ -360,6 +393,7 @@ impl DesignApp {
         if !std::mem::take(&mut self.synthetic_injected) {
             return;
         }
+        self.injected_replay = None;
         let events = std::mem::take(&mut self.injected_events);
         if !events.is_empty() {
             if self.injected_private {
@@ -420,4 +454,58 @@ fn with_framework_command_states<R>(
     }
     let (_, _, states) = held.insert((ui.special_characters_grid, ui.paragraph_menu.clone(), Tracked::new(states)));
     with(states)
+}
+
+#[cfg(test)]
+mod clipboard_handoff_tests {
+    use egui::{Event, Key, Modifiers, PointerButton};
+
+    #[test]
+    fn clipboard_waits_for_typed_selection_but_click_and_arrow_share_a_frame() {
+        let key = |key, pressed, modifiers| Event::Key { key, physical_key: Some(key), pressed, repeat: false, modifiers };
+        let at = egui::pos2(150.0, 250.0);
+        let primary = |pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+        let right = |pressed| key(Key::ArrowRight, pressed, Modifiers::NONE);
+        let click_arrow = vec![Event::PointerMoved(at), primary(true), primary(false), right(true), right(false)];
+        let ctx = crate::test_window::context();
+        let mut app = crate::DesignApp::new(crate::Session::new(), crate::Services::default());
+        let mut raw = egui::RawInput { events: click_arrow.clone(), ..Default::default() };
+        app.raw_input_hook(&ctx, &mut raw);
+        assert_eq!(raw.events, click_arrow, "click and ArrowRight stay together");
+
+        for (shortcut, event) in [(Key::C, Event::Copy), (Key::X, Event::Cut)] {
+            let ctx = crate::test_window::context();
+            let mut app = crate::DesignApp::new(crate::Session::new(), crate::Services::default());
+            let select = key(Key::Home, true, Modifiers::SHIFT);
+            let command = key(shortcut, true, Modifiers::CTRL);
+            let letter = Event::Text("a".into());
+            let events = vec![
+                letter.clone(),
+                Event::ModifiersChanged(Modifiers::SHIFT),
+                select.clone(),
+                key(Key::Home, false, Modifiers::SHIFT),
+                Event::ModifiersChanged(Modifiers::NONE),
+                Event::ModifiersChanged(Modifiers::CTRL),
+                command.clone(),
+                event.clone(),
+                key(shortcut, false, Modifiers::CTRL),
+                Event::ModifiersChanged(Modifiers::NONE),
+            ];
+            let mut raw = egui::RawInput { events: events.clone(), ..Default::default() };
+            let mut frames = Vec::new();
+            for _ in 0..8 {
+                app.raw_input_hook(&ctx, &mut raw);
+                frames.push(raw.events.clone());
+                ctx.run_ui(raw, |_| {}).textures_delta.clear();
+                raw = egui::RawInput::default();
+            }
+            let frame_of = |e| frames.iter().position(|f| f.contains(e)).unwrap();
+            assert!(
+                frame_of(&letter) < frame_of(&select) && frame_of(&select) < frame_of(&event),
+                "{event:?}: selection needs a frame before clipboard"
+            );
+            assert_eq!(frame_of(&command), frame_of(&event));
+            assert_eq!(frames.concat(), events);
+        }
+    }
 }

@@ -3,11 +3,12 @@ use super::PendingDrop;
 use super::clock::now_ms;
 use super::services::Services;
 use super::state::{CanvasCache, ImportRequest, ImportedFile, Perf, ScreenMode, UiState, View, second_window_viewport};
+#[cfg(not(target_arch = "wasm32"))]
+use super::updates_ui;
 use super::{
     ControlRequest, ControlResponse, DesignApp, HashMap, InputGeneration, LivePreview, QuitState, Receiver, SCREENSHOT_MAX_AGGREGATE_BYTES,
     SCREENSHOT_MAX_IMAGE_BYTES, SCREENSHOT_MAX_REQUESTS, ScreenshotGeometry, Sender, Session, ShotRequest, UiRequest, Value, ViewInfo, about, canvas,
     chrome, cursors, dialogs, json, menus, new_document, page_history, panel_docking, screen_picker, shortcut_import, story_editor, theme, toolbar,
-    updates_ui,
 };
 
 pub(crate) mod clipboard;
@@ -87,6 +88,7 @@ impl DesignApp {
     }
 
     fn new_state(session: Session, services: Services) -> Self {
+        let web = services.is_web();
         // The app owns the monotonic origin for recovery timing and frame pacing; `now_ms` itself
         // is process-global so screenshot deadlines stay comparable across hosts.
         let now = now_ms() / 1000.0;
@@ -166,6 +168,7 @@ impl DesignApp {
             screenshot_epoch: 0,
             synthetic_injected: false,
             injected_events: Vec::new(),
+            injected_replay: None,
             injected_private: false,
             injected_generation: InputGeneration::default(),
             injected_pending: Default::default(),
@@ -196,7 +199,7 @@ impl DesignApp {
             pending_window_commands: vec![],
             native_menu: false,
             native_shortcuts: Default::default(),
-            keymap: crate::keys::new_keymap(craft_keymap::Overrides::new()),
+            keymap: crate::keys::keymap_for_host(crate::keys::platform(), craft_keymap::Overrides::new(), web),
             key_dispatcher: crate::key_dispatch::Dispatcher::new(),
             shortcut_dialog: None,
             shortcut_answers: Default::default(),
@@ -214,6 +217,7 @@ impl DesignApp {
             ime_marked: None,
             input_source: None,
             ime_discard: false,
+            keystrokes: Default::default(),
             canvas_ime: false,
             ime_tracker: egui::ime_context::ImeContextTracker::new(),
             pending_ime_delete: None,
@@ -227,10 +231,13 @@ impl DesignApp {
             lossy_save: None,
             idml_loss_accepted: Default::default(),
             waiting_save: None,
+            web_saves: crate::web_save::State::default(),
+            web_open: crate::web_open::State::default(),
             #[cfg(not(target_arch = "wasm32"))]
             opening: Vec::new(),
             cursors: cursors::Images::default(),
             live_preview: LivePreview::default(),
+            #[cfg(not(target_arch = "wasm32"))]
             updates_rt: updates_ui::Runtime::default(),
             data_merge_notice: None,
             clipboard_size_status: None,
@@ -489,6 +496,7 @@ impl DesignApp {
         dialogs::show_in(self, &ctx, ui.is_enabled());
         screen_picker::show(self, ui);
         about::show(self, &ctx);
+        #[cfg(not(target_arch = "wasm32"))]
         updates_ui::show(self, ui);
         menus::palette(self, &ctx);
         // Nothing else holds egui focus: the canvas does, so the runtime leaves Escape, Tab and the clipboard to the app.
@@ -511,6 +519,7 @@ impl DesignApp {
             // guard still sees the control provenance.
             self.synthetic_injected = false;
             self.injected_events.clear();
+            self.injected_replay = None;
             self.injected_pending.store(false, std::sync::atomic::Ordering::Relaxed);
             self.injected_settled.store(false, std::sync::atomic::Ordering::Relaxed);
             self.ui_frame_end(&ctx);

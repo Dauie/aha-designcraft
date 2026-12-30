@@ -27,6 +27,9 @@ pub(super) fn window_control_available(app: &DesignApp, id: &str) -> bool {
 /// Whether a UI command that needs a book, a service, a document or a selection can run; `None` for the
 /// commands it doesn't decide. [`enabled`] and [`menu_enabled`] both ask it first.
 fn ui_command_available(app: &DesignApp, id: &str) -> Option<bool> {
+    if app.services.is_web() && super::unavailable_on_web(id).is_some() {
+        return Some(false);
+    }
     if id == "app.exportBookPdf" {
         return Some(app.session.book.is_some());
     }

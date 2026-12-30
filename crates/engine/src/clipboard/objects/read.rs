@@ -51,7 +51,7 @@ pub(super) fn clipping(decoded: craft_objects::Decoded) -> Result<(ClipSnapshot,
     super::text::thread_read(&mut r);
     let Reader { mut doc, report, .. } = r;
     if items.is_empty() {
-        return Err("the copied objects hold nothing DesignCraft can paste".into());
+        return Err("the copied objects hold nothing Aha Folio can paste".into());
     }
     for it in items {
         doc.insert_item(SpreadRef::Doc(0), it, None).map_err(|e| e.to_string())?;

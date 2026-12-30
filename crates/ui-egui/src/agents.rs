@@ -71,7 +71,7 @@ impl Agents {
             scope_for,
             channel: None,
             scope: None,
-            default_folder: craft_control::agents::default_folder("DesignCraft"),
+            default_folder: craft_control::agents::default_folder("Aha Folio"),
         }
     }
 
@@ -158,7 +158,7 @@ impl Agents {
     /// `synthetic` input from the `--control` channel.
     fn persons_own(synthetic: bool) -> Result<(), String> {
         if synthetic || designcraft_engine::file_access::current().is_some() {
-            return Err("only the person can choose whether agents may use DesignCraft, in Preferences › AI Agents".into());
+            return Err("only the person can choose whether agents may use Aha Folio, in Preferences › AI Agents".into());
         }
         Ok(())
     }

@@ -45,7 +45,9 @@ pub const MENUS: &[(&str, &[&str])] = &[
             "cmd:layout.documentSetup",
             "cmd:layout.adjust",
             "cmd:file.info",
+            #[cfg(not(target_arch = "wasm32"))]
             "-",
+            #[cfg(not(target_arch = "wasm32"))]
             "ui:app.quit",
         ],
     ),
@@ -717,15 +719,22 @@ pub const MENUS: &[(&str, &[&str])] = &[
     (
         "Help",
         &[
+            // The web edition links to the original source only, and Aha Store updates it.
+            #[cfg(not(target_arch = "wasm32"))]
             "ui:help.discord",
+            #[cfg(not(target_arch = "wasm32"))]
             "-",
+            #[cfg(not(target_arch = "wasm32"))]
             "ui:help.appPage",
             "ui:help.github",
+            #[cfg(not(target_arch = "wasm32"))]
             "ui:help.issues",
+            #[cfg(not(target_arch = "wasm32"))]
             "ui:help.website",
             "-",
             "cmd:file.newSample",
             "-",
+            #[cfg(not(target_arch = "wasm32"))]
             "ui:help.checkForUpdates",
             "ui:help.about",
         ],
